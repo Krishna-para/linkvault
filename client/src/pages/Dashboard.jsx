@@ -528,7 +528,7 @@ export default function Dashboard() {
     <div className="flex min-h-screen">
       <Sidebar
         stats={stats} folders={folders} tags={tags} filter={{ ...filter, view }} onSelect={setFilter}
-        onCreateFolder={() => setFolderDialog({})} onDropLink={moveLink}
+        onCreateFolder={() => setFolderDialog({})} onDropLink={moveLink} onAdd={() => setAddOpen(true)}
         user={user} onLogout={logout} open={menuOpen} onClose={() => setMenuOpen(false)}
       />
 
