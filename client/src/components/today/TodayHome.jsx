@@ -61,6 +61,11 @@ function UpNextCard({ link, onAction, onRemind, wide }) {
           {link.title || hostname(link.url)}
         </h3>
         <LinkFacts link={link} className="mt-2" />
+        {link.summary && (
+          <p className={cn('mt-2.5 text-[14px] leading-snug text-ink-soft', wide ? 'line-clamp-3' : 'line-clamp-2')}>
+            <Sparkles className="mr-1 inline size-3.5 -translate-y-px text-cobalt" aria-label="AI summary" />{link.summary}
+          </p>
+        )}
         <div className={cn('flex items-center gap-2', wide ? 'mt-auto pt-6' : 'mt-4')}>
           <a
             href={safeUrl(link.url)} target="_blank" rel="noopener noreferrer" onClick={start}

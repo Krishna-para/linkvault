@@ -84,6 +84,7 @@ async function fetchMetadata(url) {
       kind: page.kind,
       meta: page.meta,
       status,
+      text: readable ? extractText(res.body) : null,
     };
   } catch (err) {
     result = { ...fallback, status: err.code === 'SSRF_BLOCKED' ? 'blocked' : 'unknown', error: err.message };
@@ -97,4 +98,13 @@ async function fetchMetadata(url) {
   return result;
 }
 
-module.exports = { fetchMetadata, parseMetadata, classifyStatus };
+/** The page's readable text (for AI summaries): main/article content, without menus and scripts. */
+function extractText(html, max = 6000) {
+  const $ = cheerio.load(html);
+  $('script, style, noscript, svg, nav, header, footer, aside, form, iframe').remove();
+  const root = $('article').first().length ? $('article').first() : $('main').first().length ? $('main').first() : $('body');
+  const text = root.find('h1, h2, h3, p, li, pre, td').map((_, el) => $(el).text()).get().join('\n');
+  return clean(text || root.text(), max);
+}
+
+module.exports = { fetchMetadata, parseMetadata, classifyStatus, extractText };

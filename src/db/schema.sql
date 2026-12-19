@@ -141,3 +141,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS weekly_goal SMALLINT NOT NULL DEFAULT
 CREATE INDEX IF NOT EXISTS idx_links_inbox ON links(user_id) WHERE inbox;
 CREATE INDEX IF NOT EXISTS idx_links_remind ON links(user_id, remind_at) WHERE remind_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_links_done_at ON links(user_id, done_at) WHERE done_at IS NOT NULL;
+
+-- ============================================================
+-- v6: AI summaries
+-- ============================================================
+ALTER TABLE links ADD COLUMN IF NOT EXISTS summary TEXT;

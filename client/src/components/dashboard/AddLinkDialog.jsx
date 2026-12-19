@@ -8,6 +8,8 @@ import { api } from '../../lib/api';
 import { parseTags } from '../../lib/utils';
 import useDebounce from '../../hooks/useDebounce';
 import { useToast } from '../../context/ToastContext';
+import { useAiSuggest } from '../../lib/ai';
+import AiSuggestBox, { describeApplied } from '../ai/AiSuggestBox';
 
 const looksLikeUrl = (s) => /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(s.trim());
 
@@ -21,11 +23,24 @@ export default function AddLinkDialog({ open, onClose, folders, defaultFolderId,
   const [previewing, setPreviewing] = useState(false);
   const [saving, setSaving] = useState(false);
   const debouncedUrl = useDebounce(url, 500);
+  const [touched, setTouched] = useState({ folder: false, tags: false });
+  const [applied, setApplied] = useState('');
+  const ai = useAiSuggest(preview?.url, !!preview && !preview.alreadySavedId);
+
+  // fill in AI's folder and tags, unless you already chose your own
+  useEffect(() => {
+    if (ai.status !== 'done') { setApplied(''); return; }
+    const folder = !touched.folder && ai.data.folderId ? folders.find((f) => f.id === ai.data.folderId) : null;
+    const tagList = !touched.tags && !tags.trim() ? ai.data.tags : [];
+    if (folder) setFolderId(folder.id);
+    if (tagList.length) setTags(tagList.join(', '));
+    setApplied(describeApplied({ tags: tagList, folder }));
+  }, [ai]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // reset every time the dialog opens
   useEffect(() => {
     if (open) {
-      setUrl(''); setTags(''); setNotes(''); setPreview(null);
+      setUrl(''); setTags(''); setNotes(''); setPreview(null); setTouched({ folder: false, tags: false });
       setFolderId(defaultFolderId ?? null);
     }
   }, [open, defaultFolderId]);
@@ -49,6 +64,7 @@ export default function AddLinkDialog({ open, onClose, folders, defaultFolderId,
     try {
       const link = await api.post('/links', {
         url: url.trim(), folderId, tags: parseTags(tags), notes: notes.trim() || undefined,
+        summary: ai.status === 'done' && ai.data.summary ? ai.data.summary : undefined,
       });
       toast(`Saved “${link.title}”`);
       onSaved(link);
@@ -65,7 +81,7 @@ export default function AddLinkDialog({ open, onClose, folders, defaultFolderId,
     id: 'preview', url: preview.url, title: preview.title, description: preview.description, favicon: preview.favicon,
     folderName: folder?.name, folderColor: folder?.color, tags: parseTags(tags).map((t) => t.toLowerCase()),
     notes: notes.trim() || null, createdAt: new Date().toISOString(), status: preview.status,
-    kind: preview.kind, meta: preview.meta, image: preview.image,
+    kind: preview.kind, meta: preview.meta, image: preview.image, folderEmoji: folder?.emoji,
   };
 
   return (
@@ -100,14 +116,16 @@ export default function AddLinkDialog({ open, onClose, folders, defaultFolderId,
           )}
         </AnimatePresence>
 
+        <AiSuggestBox state={ai} applied={applied} />
+
         <div className="grid gap-2">
           <span className="text-sm font-medium text-ink-soft">Folder</span>
-          <FolderPicker folders={folders} value={folderId} onChange={setFolderId} />
+          <FolderPicker folders={folders} value={folderId} onChange={(id) => { setTouched((t) => ({ ...t, folder: true })); setFolderId(id); }} />
         </div>
 
         <label className="grid gap-1.5">
           <span className="text-sm font-medium text-ink-soft">Tags</span>
-          <input className="input" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="react, interview" />
+          <input className="input" value={tags} onChange={(e) => { setTouched((t) => ({ ...t, tags: true })); setTags(e.target.value); }} placeholder="react, interview" />
         </label>
 
         <label className="grid gap-1.5">

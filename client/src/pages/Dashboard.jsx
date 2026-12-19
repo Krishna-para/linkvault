@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence } from 'motion/react';
-import { AlarmClock, Copy, ExternalLink, Globe, Hash, Inbox, Lock, MoreHorizontal, Pencil, Plus, SearchX, Trash2, X } from 'lucide-react';
+import { AlarmClock, Sparkles, Copy, ExternalLink, Globe, Hash, Inbox, Lock, MoreHorizontal, Pencil, Plus, SearchX, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -28,6 +28,8 @@ import SettingsView from '../components/mobile/SettingsView';
 import TodayHome from '../components/today/TodayHome';
 import ProgressView from '../components/today/ProgressView';
 import RemindDialog from '../components/today/RemindDialog';
+import InboxSortDialog from '../components/ai/InboxSortDialog';
+import { useAiEnabled } from '../lib/ai';
 import { formatRemind, timeZone } from '../lib/remind';
 import BottomSheet, { SheetButton } from '../components/mobile/BottomSheet';
 import { folderColor, plural, safeUrl } from '../lib/utils';
@@ -113,6 +115,8 @@ export default function Dashboard() {
   const [today, setToday] = useState(null);
   const [progressData, setProgressData] = useState(null);
   const [remindLink, setRemindLink] = useState(null);
+  const [sortInboxOpen, setSortInboxOpen] = useState(false);
+  const aiEnabled = useAiEnabled();
   const [folders, setFolders] = useState([]);
   const [tags, setTags] = useState([]);
   const [stats, setStats] = useState(EMPTY_STATS);
@@ -219,6 +223,14 @@ export default function Dashboard() {
       }
       if (action === 'open') { api.post(`/links/${link.id}/click`).catch(() => {}); return; }
       if (action === 'remind') { setRemindLink(link); return; }
+      if (action === 'summarize') {
+        toast('AI is reading the page…');
+        const r = await api.post(`/ai/links/${link.id}/summarize`);
+        setLinks((ls) => ls.map((l) => (l.id === link.id ? r.link : l)));
+        toast(r.suggestedTags.length ? `Summary added. AI suggests tags: ${r.suggestedTags.map((t) => `#${t}`).join(' ')}` : 'Summary added', 'success');
+        await reload();
+        return;
+      }
       if (action === 'copy') { await navigator.clipboard.writeText(link.url); toast('Link copied'); return; }
       if (action === 'edit') { setEditing(link); return; }
       if (action === 'favorite') {
@@ -531,7 +543,14 @@ export default function Dashboard() {
               {view === 'inbox' ? 'Shared from other apps. Tap ⋮ to move each one into a folder.' : 'These come back to Home at the time you picked.'}
             </p>
             {view === 'inbox' && links.length > 0 && (
-              <button type="button" onClick={keepInbox} className="mb-1 rounded-full bg-raised px-3.5 py-1.5 text-[13px] font-semibold text-ink-soft">Keep all in Unfiled</button>
+              <div className="mb-1 flex flex-wrap gap-2">
+                {aiEnabled && folders.length > 0 && (
+                  <button type="button" onClick={() => setSortInboxOpen(true)} className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-semibold text-white" style={{ background: 'var(--grad-brand)' }}>
+                    <Sparkles className="size-4" /> Sort with AI
+                  </button>
+                )}
+                <button type="button" onClick={keepInbox} className="rounded-full bg-raised px-3.5 py-1.5 text-[13px] font-semibold text-ink-soft">Keep all in Unfiled</button>
+              </div>
             )}
           </MobileHeader>
           {list}
@@ -577,6 +596,10 @@ export default function Dashboard() {
 
         <LinkActionSheet link={sheetLink} folders={folders} onClose={() => setSheetLink(null)} onAction={handleAction} onMove={moveLink} />
         <RemindDialog link={remindLink} isMobile onClose={() => setRemindLink(null)} onPick={setReminder} />
+        <InboxSortDialog
+          open={sortInboxOpen} onClose={() => setSortInboxOpen(false)} links={links} folders={folders} isMobile
+          onDone={(n) => { toast(`Moved ${plural(n, 'link')} into folders`); reload(); }} onError={(m) => toast(m, 'error')}
+        />
 
         <BottomSheet open={sortOpen} onClose={() => setSortOpen(false)} label="Sort links">
           <p className="px-5 pt-1 pb-2 text-[15px] font-semibold">Sort by</p>
@@ -667,8 +690,13 @@ export default function Dashboard() {
                   </h1>
                   <p className="mt-1 text-ink-faint">
                     {plural(pagination.total, 'link')}
+                    {view === 'inbox' && links.length > 0 && aiEnabled && folders.length > 0 && (
+                      <button type="button" onClick={() => setSortInboxOpen(true)} className="ml-3 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[13px] font-semibold text-white" style={{ background: 'var(--grad-brand)' }}>
+                        <Sparkles className="size-3.5" /> Sort with AI
+                      </button>
+                    )}
                     {view === 'inbox' && links.length > 0 && (
-                      <button type="button" onClick={keepInbox} className="ml-3 rounded-md bg-raised px-2 py-0.5 text-[13px] font-semibold text-ink-soft hover:text-ink">Keep all in Unfiled</button>
+                      <button type="button" onClick={keepInbox} className="ml-2 rounded-md bg-raised px-2 py-0.5 text-[13px] font-semibold text-ink-soft hover:text-ink">Keep all in Unfiled</button>
                     )}
                     {filter.tag && (
                       <button type="button" onClick={() => setFilter((f) => ({ ...f, tag: null }))} className="ml-3 inline-flex items-center gap-1 rounded-md bg-cobalt-soft px-2 py-0.5 text-[13px] font-semibold text-cobalt">
@@ -759,6 +787,10 @@ export default function Dashboard() {
       <EditLinkDialog link={editing} folders={folders} onClose={() => setEditing(null)} onSaved={reload} />
       <FolderDialog open={!!folderDialog} folder={folderDialog?.folder} onClose={() => setFolderDialog(null)} onSubmit={saveFolder} />
       <RemindDialog link={remindLink} onClose={() => setRemindLink(null)} onPick={setReminder} />
+      <InboxSortDialog
+          open={sortInboxOpen} onClose={() => setSortInboxOpen(false)} links={links} folders={folders}
+          onDone={(n) => { toast(`Moved ${plural(n, 'link')} into folders`); reload(); }} onError={(m) => toast(m, 'error')}
+        />
       <CommandPalette
         open={paletteOpen} onClose={() => setPaletteOpen(false)} folders={folders} tags={tags}
         onSelectFilter={setFilter} onAdd={() => setAddOpen(true)} onNewFolder={() => setFolderDialog({})}
