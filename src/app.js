@@ -40,6 +40,7 @@ app.use('/api/links', requireAuth, require('./routes/links'));
 app.use('/api/folders', requireAuth, require('./routes/folders'));
 app.use('/api/tags', requireAuth, require('./routes/tags'));
 app.use('/api/transfer', requireAuth, require('./routes/transfer'));
+app.use('/api/ai', requireAuth, require('./routes/ai'));
 
 // Manually trigger a dead-link check for the current user's links
 app.post('/api/link-check', requireAuth, asyncHandler(async (req, res) => {

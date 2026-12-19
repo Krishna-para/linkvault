@@ -42,6 +42,7 @@ const createSchema = z.object({
   isFavorite: z.boolean().optional(),
   progress: z.enum(PROGRESS).optional(),
   inbox: z.boolean().optional(),
+  summary: z.string().trim().max(500).optional(),
 });
 
 const updateSchema = z.object({
@@ -54,6 +55,7 @@ const updateSchema = z.object({
   isArchived: z.boolean().optional(),
   progress: z.enum(PROGRESS).optional(),
   inbox: z.boolean().optional(),
+  summary: z.string().trim().max(500).nullable().optional(),
   remindAt: z.string().datetime({ offset: true }).nullable().optional(),
 }).refine((obj) => Object.keys(obj).length > 0, 'Provide at least one field to update');
 
@@ -157,12 +159,12 @@ router.post('/', validate({ body: createSchema }), asyncHandler(async (req, res)
   const linkId = await db.withTransaction(async (client) => {
     const { rows } = await client.query(
       `INSERT INTO links (user_id, folder_id, url, normalized_url, title, description, favicon, image, notes,
-                          is_favorite, status, last_checked_at, kind, meta, progress, done_at, enriched_at, inbox)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW(),$12,$13,$14,$15,NOW(),$16) RETURNING id`,
+                          is_favorite, status, last_checked_at, kind, meta, progress, done_at, enriched_at, inbox, summary)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW(),$12,$13,$14,$15,NOW(),$16,$17) RETURNING id`,
       [req.user.id, req.body.folderId ?? null, url, normalized, req.body.title || meta.title, meta.description,
         meta.favicon, meta.image, req.body.notes ?? null, req.body.isFavorite ?? false, meta.status,
         meta.kind, JSON.stringify(meta.meta || {}), req.body.progress || 'todo',
-        req.body.progress === 'done' ? new Date() : null, Boolean(req.body.inbox) && !req.body.folderId],
+        req.body.progress === 'done' ? new Date() : null, Boolean(req.body.inbox) && !req.body.folderId, req.body.summary || null],
     );
     if (req.body.tags) await setLinkTags(client, req.user.id, rows[0].id, req.body.tags);
     return rows[0].id;
@@ -178,7 +180,7 @@ router.patch('/:id', validate({ params: idParam, body: updateSchema }), asyncHan
   if (req.body.folderId !== undefined) await assertFolderOwned(req.user.id, req.body.folderId);
 
   const columns = {
-    title: 'title', description: 'description', notes: 'notes',
+    title: 'title', description: 'description', notes: 'notes', summary: 'summary',
     folderId: 'folder_id', isFavorite: 'is_favorite', isArchived: 'is_archived',
   };
 

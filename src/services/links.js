@@ -11,6 +11,7 @@ function serializeLink(row) {
     favicon: row.favicon,
     image: row.image,
     notes: row.notes,
+    summary: row.summary ?? null,
     isFavorite: row.is_favorite,
     isArchived: row.is_archived,
     status: row.status,

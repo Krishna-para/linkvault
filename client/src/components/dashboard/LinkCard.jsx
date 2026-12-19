@@ -1,6 +1,7 @@
 import { motion } from 'motion/react';
-import { Archive, ArchiveRestore, Copy, Pencil, Star, Trash2, TriangleAlert, AlarmClock } from 'lucide-react';
+import { Archive, ArchiveRestore, Copy, Pencil, Star, Trash2, TriangleAlert, AlarmClock, Sparkles } from 'lucide-react';
 import Highlight from '../ui/Highlight';
+import { useAiEnabled } from '../../lib/ai';
 import SiteIcon from '../ui/SiteIcon';
 import LinkFacts from '../ui/LinkFacts';
 import LinkCover, { CoverChip } from '../ui/LinkCover';
@@ -48,6 +49,7 @@ function Action({ label, onClick, children, active, danger }) {
  */
 export default function LinkCard({ link, query, showFolder = true, onAction, onTagClick, draggable = true, demo = false }) {
   const done = link.progress === 'done';
+  const aiEnabled = useAiEnabled() && !demo;
 
   return (
     <motion.article
@@ -100,7 +102,12 @@ export default function LinkCard({ link, query, showFolder = true, onAction, onT
 
         <LinkFacts link={link} showDuration={false} />
 
-        {link.description && (
+        {link.summary ? (
+          <p className="line-clamp-3 text-[13.5px] leading-relaxed text-ink-soft">
+            <Sparkles className="mr-1 inline size-3.5 -translate-y-px text-cobalt" aria-label="AI summary" />
+            <Highlight text={link.summary} query={query} />
+          </p>
+        ) : link.description && (
           <p className="line-clamp-2 text-[13.5px] leading-relaxed text-ink-soft">
             <Highlight text={link.description} query={query} />
           </p>
@@ -132,6 +139,9 @@ export default function LinkCard({ link, query, showFolder = true, onAction, onT
               </Action>
               {link.progress !== 'done' && (
                 <Action label="Remind me later" active={!!link.remindAt} onClick={() => onAction('remind', link)}><AlarmClock className="size-4" /></Action>
+              )}
+              {aiEnabled && !link.summary && (
+                <Action label="Summarize with AI" onClick={() => onAction('summarize', link)}><Sparkles className="size-4" /></Action>
               )}
               <Action label="Copy link" onClick={() => onAction('copy', link)}><Copy className="size-4" /></Action>
               <Action label="Edit" onClick={() => onAction('edit', link)}><Pencil className="size-4" /></Action>

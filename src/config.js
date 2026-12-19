@@ -64,6 +64,13 @@ module.exports = {
   adminEmails: list(process.env.ADMIN_EMAILS),
   adminPhones: list(process.env.ADMIN_PHONES),
   maxLinksPerUser: Number(process.env.MAX_LINKS_PER_USER || 5000),
+
+  // AI (Google Gemini). Leave GEMINI_API_KEY empty to switch the AI features off.
+  ai: {
+    geminiKey: process.env.GEMINI_API_KEY || '',
+    model: process.env.GEMINI_MODEL || 'gemini-flash-latest',
+    requestsPerHour: Number(process.env.AI_REQUESTS_PER_HOUR || 60),
+  },
   corsOrigin: process.env.CORS_ORIGIN || '*',
   linkCheckCron: process.env.LINK_CHECK_CRON || '0 3 * * *', // every day at 03:00
   // Allow fetching private/loopback addresses (only for local testing — never in production)

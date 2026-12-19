@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
-  Archive, ArchiveRestore, ChevronLeft, Copy, ExternalLink, FolderInput, Inbox, Pencil, Share2, Star, Trash2, AlarmClock,
+  Archive, ArchiveRestore, ChevronLeft, Copy, ExternalLink, FolderInput, Inbox, Pencil, Share2, Star, Trash2, AlarmClock, Sparkles,
 } from 'lucide-react';
 import BottomSheet, { SheetButton } from './BottomSheet';
 import { formatRemind } from '../../lib/remind';
+import { useAiEnabled } from '../../lib/ai';
 import LinkCover from '../ui/LinkCover';
 import { cn, folderColor, hostname, safeUrl } from '../../lib/utils';
 import { PROGRESS } from '../../lib/kinds';
@@ -18,6 +19,7 @@ export default function LinkActionSheet({ link, folders, onClose, onAction, onMo
   useEffect(() => { if (link) setStep('actions'); }, [link]);
 
   const run = (fn) => () => { onClose(); fn(); };
+  const aiEnabled = useAiEnabled();
   const canShare = typeof navigator !== 'undefined' && !!navigator.share;
 
   return (
@@ -32,6 +34,11 @@ export default function LinkActionSheet({ link, folders, onClose, onAction, onMo
               <LinkFacts link={link} compact showDuration={false} className="mt-1" />
             </div>
           </div>
+          {link.summary && step === 'actions' && (
+            <p className="mx-5 mt-3 rounded-2xl bg-cobalt-soft px-3.5 py-2.5 text-[14px] leading-snug text-ink">
+              <Sparkles className="mr-1 inline size-3.5 -translate-y-px text-cobalt" aria-label="AI summary" />{link.summary}
+            </p>
+          )}
 
           {step === 'actions' && (
             <div className="px-5 pt-4" role="radiogroup" aria-label="Progress">
@@ -73,6 +80,9 @@ export default function LinkActionSheet({ link, folders, onClose, onAction, onMo
                 <SheetButton icon={AlarmClock} hint={link.remindAt ? formatRemind(link.remindAt) : undefined} onClick={run(() => onAction('remind', link))}>
                   Remind me later
                 </SheetButton>
+              )}
+              {aiEnabled && !link.summary && (
+                <SheetButton icon={Sparkles} onClick={run(() => onAction('summarize', link))}>Summarize with AI</SheetButton>
               )}
               <SheetButton icon={Copy} onClick={run(() => onAction('copy', link))}>Copy link</SheetButton>
               <SheetButton icon={Star} active={link.isFavorite} onClick={run(() => onAction('favorite', link))}>

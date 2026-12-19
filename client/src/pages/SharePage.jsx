@@ -8,6 +8,8 @@ import { folderColor, hostname, parseTags } from '../lib/utils';
 import { LogoMark } from '../components/ui/Logo';
 import LinkCard from '../components/dashboard/LinkCard';
 import FolderPicker from '../components/dashboard/FolderPicker';
+import AiSuggestBox, { describeApplied } from '../components/ai/AiSuggestBox';
+import { useAiSuggest } from '../lib/ai';
 
 const LAST_FOLDER = 'lv_last_share_folder';
 
@@ -32,6 +34,19 @@ export default function SharePage() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(null);
   const [error, setError] = useState('');
+  const [touched, setTouched] = useState({ folder: false, tags: false });
+  const [applied, setApplied] = useState('');
+  const ai = useAiSuggest(preview?.url, !!preview && !preview.alreadySavedId);
+
+  // AI's folder beats "the folder you used last time"; anything you pick yourself beats AI
+  useEffect(() => {
+    if (ai.status !== 'done') return;
+    const folder = !touched.folder && ai.data.folderId ? folders.find((f) => f.id === ai.data.folderId) : null;
+    const tagList = !touched.tags && !tags.trim() ? ai.data.tags : [];
+    if (folder) setFolderId(folder.id);
+    if (tagList.length) setTags(tagList.join(', '));
+    setApplied(describeApplied({ tags: tagList, folder }));
+  }, [ai]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     api.get('/folders').then((f) => {
@@ -66,6 +81,7 @@ export default function SharePage() {
         tags: parseTags(tags),
         notes: notes.trim() || undefined,
         title: pageTitleMissing && sharedTitle ? sharedTitle.slice(0, 300) : undefined,
+        summary: ai.status === 'done' && ai.data.summary ? ai.data.summary : undefined,
       });
       if (folderId) localStorage.setItem(LAST_FOLDER, String(folderId));
       else localStorage.removeItem(LAST_FOLDER);
@@ -87,7 +103,7 @@ export default function SharePage() {
     id: 'share', url: preview.url, title: preview.title, description: preview.description, favicon: preview.favicon,
     folderName: folder?.name, folderColor: folder?.color, tags: parseTags(tags).map((t) => t.toLowerCase()),
     notes: notes.trim() || null, createdAt: new Date().toISOString(), status: preview.status,
-    kind: preview.kind, meta: preview.meta, image: preview.image,
+    kind: preview.kind, meta: preview.meta, image: preview.image, folderEmoji: folder?.emoji,
   };
 
   return (
@@ -157,13 +173,14 @@ export default function SharePage() {
 
               {url && !loading && (
                 <div className="mt-6 grid gap-5">
+                  <AiSuggestBox state={ai} applied={applied} />
                   <div className="grid gap-2">
                     <span className="text-sm font-medium text-ink-soft">Folder</span>
-                    <FolderPicker folders={folders} value={folderId} onChange={setFolderId} />
+                    <FolderPicker folders={folders} value={folderId} onChange={(id) => { setTouched((t) => ({ ...t, folder: true })); setFolderId(id); }} />
                   </div>
                   <label className="grid gap-1.5">
                     <span className="text-sm font-medium text-ink-soft">Tags</span>
-                    <input className="input" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="dsa, interview" />
+                    <input className="input" value={tags} onChange={(e) => { setTouched((t) => ({ ...t, tags: true })); setTags(e.target.value); }} placeholder="dsa, interview" />
                   </label>
                   <label className="grid gap-1.5">
                     <span className="text-sm font-medium text-ink-soft">Note <span className="font-normal text-ink-faint">(optional)</span></span>
