@@ -240,14 +240,14 @@ export default function Dashboard() {
   }
 
   // ---------- folder actions ----------
-  async function saveFolder({ name, color }) {
+  async function saveFolder({ name, color, emoji }) {
     try {
       if (folderDialog?.folder) {
-        await api.patch(`/folders/${folderDialog.folder.id}`, { name, color });
+        await api.patch(`/folders/${folderDialog.folder.id}`, { name, color, emoji });
         toast('Folder saved');
         await loadSidebar();
       } else {
-        const folder = await api.post('/folders', { name, color });
+        const folder = await api.post('/folders', { name, color, emoji });
         toast(`Created ${folder.name}`);
         await loadSidebar();
         setFilter({ view: 'folder', folderId: folder.id, tag: null });
@@ -379,18 +379,16 @@ export default function Dashboard() {
 
     let screen;
     if (tab === 'home') {
-      screen = (
-        <>
-          <MobileHeader title="LinkVault" tools={tools} {...header} />
-          {!statsLoaded ? <div className="mt-4 h-40 animate-pulse rounded-2xl bg-raised" /> : (
-            <MobileHome
-              user={user} stats={stats} recent={recent} inProgress={inProgress} folders={folders}
-              onSelect={(f) => { setSearchMode(false); setFilter(f); }} onOpenFolder={openFolder}
-              onAdd={() => setAddOpen(true)} onNewFolder={() => setFolderDialog({})}
-              onAction={handleAction} onMore={setSheetLink} onSeeAll={() => goTab('links')}
-            />
-          )}
-        </>
+      screen = !statsLoaded ? (
+        <div className="hero -mx-4 h-64 animate-pulse rounded-b-[32px]" />
+      ) : (
+        <MobileHome
+          user={user} stats={stats} recent={recent} inProgress={inProgress} folders={folders}
+          onSelect={(f) => { setSearchMode(false); setFilter(f); }} onOpenFolder={openFolder}
+          onAdd={() => setAddOpen(true)} onNewFolder={() => setFolderDialog({})}
+          onAction={handleAction} onMore={setSheetLink} onSeeAll={() => goTab('links')}
+          onAccount={() => setAccountOpen(true)} tools={tools}
+        />
       );
     } else if (tab === 'search') {
       screen = (
@@ -440,7 +438,7 @@ export default function Dashboard() {
         <>
           <MobileHeader title={currentFolder?.name || 'Folder'} onBack={() => goTab('folders')} {...header}>
             {currentFolder && <div className="flex items-center gap-2 pt-1">
-              <span className="size-3 rounded-[4px]" style={{ background: folderColor(currentFolder.color) }} />
+              {currentFolder.emoji ? <span className="text-[18px] leading-none">{currentFolder.emoji}</span> : <span className="size-3 rounded-[4px]" style={{ background: folderColor(currentFolder.color) }} />}
               <button
                 type="button" onClick={toggleShare}
                 className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-semibold ${currentFolder.isPublic ? 'bg-ok/12 text-ok' : 'bg-raised text-ink-soft'}`}
@@ -557,7 +555,7 @@ export default function Dashboard() {
               <header className="mb-6 flex flex-wrap items-end gap-x-4 gap-y-3">
                 <div className="min-w-0">
                   <h1 className="flex items-center gap-3 text-[30px] leading-tight font-bold tracking-tight">
-                    {currentFolder && <span className="size-4 shrink-0 rounded-[4px]" style={{ background: folderColor(currentFolder.color) }} />}
+                    {currentFolder && (currentFolder.emoji ? <span className="text-[30px] leading-none">{currentFolder.emoji}</span> : <span className="size-4 shrink-0 rounded-[4px]" style={{ background: folderColor(currentFolder.color) }} />)}
                     <span className="truncate">{heading}</span>
                   </h1>
                   <p className="mt-1 text-ink-faint">

@@ -10,17 +10,21 @@ const router = express.Router();
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 const COLORS = ['indigo', 'sky', 'teal', 'lime', 'amber', 'orange', 'rose', 'violet', 'slate'];
 const color = z.enum(COLORS);
-const createSchema = z.object({ name: z.string().trim().min(1).max(100), color: color.optional() });
+// one emoji (may be several code points, e.g. flags or skin tones); empty string clears it
+const emoji = z.string().trim().max(16).regex(/^(\p{Extended_Pictographic}|\p{Regional_Indicator}|[\u200d\ufe0f\u{1F3FB}-\u{1F3FF}])*$/u, 'Choose an emoji');
+const createSchema = z.object({ name: z.string().trim().min(1).max(100), color: color.optional(), emoji: emoji.optional() });
 const updateSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   isPublic: z.boolean().optional(),
   color: color.optional(),
+  emoji: emoji.optional(),
 }).refine((o) => Object.keys(o).length > 0, 'Provide at least one field to update');
 
 const serialize = (f) => ({
   id: f.id,
   name: f.name,
   color: f.color || 'indigo',
+  emoji: f.emoji || null,
   isPublic: f.is_public,
   slug: f.slug,
   publicUrl: f.is_public && f.slug ? `/c/${f.slug}` : null,
@@ -41,8 +45,8 @@ router.get('/', asyncHandler(async (req, res) => {
 router.post('/', validate({ body: createSchema }), asyncHandler(async (req, res) => {
   try {
     const { rows } = await db.query(
-      'INSERT INTO folders (user_id, name, color) VALUES ($1, $2, $3) RETURNING *',
-      [req.user.id, req.body.name, req.body.color || 'indigo'],
+      'INSERT INTO folders (user_id, name, color, emoji) VALUES ($1, $2, $3, $4) RETURNING *',
+      [req.user.id, req.body.name, req.body.color || 'indigo', req.body.emoji || null],
     );
     res.status(201).json(serialize(rows[0]));
   } catch (err) {
@@ -59,12 +63,13 @@ router.patch('/:id', validate({ params: idParam, body: updateSchema }), asyncHan
   const name = req.body.name ?? found[0].name;
   const isPublic = req.body.isPublic ?? found[0].is_public;
   const folderColor = req.body.color ?? found[0].color;
+  const folderEmoji = req.body.emoji === undefined ? found[0].emoji : req.body.emoji || null;
   const slug = isPublic ? found[0].slug || nanoid(10) : found[0].slug;
 
   try {
     const { rows } = await db.query(
-      'UPDATE folders SET name = $1, is_public = $2, slug = $3, color = $4 WHERE id = $5 RETURNING *',
-      [name, isPublic, slug, folderColor, req.params.id],
+      'UPDATE folders SET name = $1, is_public = $2, slug = $3, color = $4, emoji = $5 WHERE id = $6 RETURNING *',
+      [name, isPublic, slug, folderColor, folderEmoji, req.params.id],
     );
     res.json(serialize(rows[0]));
   } catch (err) {

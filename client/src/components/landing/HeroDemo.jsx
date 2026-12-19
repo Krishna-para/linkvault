@@ -89,7 +89,7 @@ export default function HeroDemo() {
         </div>
 
         {/* card area */}
-        <div className="relative mt-4 h-[258px]">
+        <div className="relative mt-4 h-[412px]">
           <AnimatePresence mode="popLayout">
             {step === STEP.fetching && (
               <motion.div

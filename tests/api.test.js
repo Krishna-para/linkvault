@@ -314,3 +314,16 @@ describe('smart types and progress', () => {
     expect(body.data.map((l) => l.kind)).toEqual(['youtube', 'github']);
   });
 });
+
+test('folders can have an emoji, which links show too', async () => {
+  const { body: folder } = await request(app).post('/api/folders').set(auth).send({ name: 'Job prep', color: 'orange', emoji: '💼' });
+  expect(folder).toMatchObject({ name: 'Job prep', color: 'orange', emoji: '💼' });
+  const { body: link } = await request(app).post('/api/links').set(auth).send({ url: 'https://a.com', folderId: folder.id });
+  expect(link.folderEmoji).toBe('💼');
+  const changed = await request(app).patch(`/api/folders/${folder.id}`).set(auth).send({ emoji: '🇮🇳' });
+  expect(changed.body.emoji).toBe('🇮🇳');
+  const cleared = await request(app).patch(`/api/folders/${folder.id}`).set(auth).send({ emoji: '' });
+  expect(cleared.body.emoji).toBeNull();
+  const bad = await request(app).patch(`/api/folders/${folder.id}`).set(auth).send({ emoji: '<script>' });
+  expect(bad.status).toBe(400);
+});

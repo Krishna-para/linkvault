@@ -39,18 +39,18 @@ function CardStack() {
           animate={{ opacity: 1, y: 0, rotate: [-2.5, 1.5, -1][i] }}
           transition={{ delay: 0.15 + i * 0.12, type: 'spring', bounce: 0.3, duration: 0.8 }}
         >
-          <div className="absolute top-0 left-4 flex h-[21px] items-center gap-1.5 rounded-t-md bg-[#232d3b] px-2.5 text-[11px] font-semibold text-[#b2bccb]">
+          <div className="absolute top-0 left-4 flex h-[21px] items-center gap-1.5 rounded-t-md bg-white/20 px-2.5 text-[11px] font-semibold text-white backdrop-blur-md">
             <span className="size-2 rounded-full" style={{ background: folderColor(c.color) }} />
             {c.folder}
           </div>
           <div
-            className="rounded-xl bg-[#232d3b] px-4 py-3.5 shadow-[0_20px_40px_-20px_rgb(0_0_0/0.6)]"
-            style={{ boxShadow: `inset 0 3px 0 ${folderColor(c.color)}, 0 20px 40px -20px rgb(0 0 0 / 0.6)` }}
+            className="rounded-2xl bg-white/15 px-4 py-3.5 ring-1 ring-white/25 backdrop-blur-md"
+            style={{ boxShadow: `inset 0 3px 0 ${folderColor(c.color)}, 0 20px 40px -20px rgb(0 0 0 / 0.35)` }}
           >
-            <div className="text-[12px] text-[#7f8a9b]">{c.host}</div>
+            <div className="text-[12px] text-white/70">{c.host}</div>
             <div className="mt-1 font-display text-[16px] font-semibold text-white">{c.title}</div>
             <div className="mt-2 flex gap-1.5">
-              {c.tags.map((t) => <span key={t} className="rounded-md bg-white/8 px-2 py-0.5 text-[11px] text-[#b2bccb]">#{t}</span>)}
+              {c.tags.map((t) => <span key={t} className="rounded-md bg-white/15 px-2 py-0.5 text-[11px] text-white/90">#{t}</span>)}
             </div>
           </div>
         </motion.div>
@@ -117,14 +117,14 @@ export default function AuthPage({ mode }) {
   return (
     <div className="grid min-h-screen lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       {/* Left: brand panel (desktop only) */}
-      <aside className="relative hidden overflow-hidden bg-[#1a2230] p-12 text-white lg:flex lg:flex-col dark:bg-[#0f141b]">
+      <aside className="hero hidden p-12 lg:flex lg:flex-col">
         <Link to="/" aria-label="LinkVault home"><Logo className="text-white" /></Link>
         <div className="flex flex-1 flex-col justify-center">
           <CardStack />
           <h2 className="mt-14 max-w-[18ch] text-[34px] leading-[1.1] font-bold tracking-tight">
             Your links, filed like a library catalog.
           </h2>
-          <p className="mt-4 max-w-[40ch] leading-relaxed text-[#b2bccb]">
+          <p className="mt-4 max-w-[40ch] leading-relaxed text-white/80">
             Folders with colour tabs, tags that cut across them, and search that reads your notes.
           </p>
         </div>
