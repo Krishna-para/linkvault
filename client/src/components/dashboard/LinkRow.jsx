@@ -20,7 +20,7 @@ export default function LinkRow({ link, query, showFolder = true, onAction, onTa
       }}
       className="group relative flex items-center gap-3.5 border-b border-line px-4 py-3 last:border-b-0 hover:bg-raised/60"
     >
-      <Favicon src={link.favicon} className="size-5" />
+      <Favicon url={link.url} src={link.favicon} className="size-5" />
       <div className="min-w-0 flex-1">
         <a
           href={safeUrl(link.url)} target="_blank" rel="noopener noreferrer"

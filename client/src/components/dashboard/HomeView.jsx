@@ -75,7 +75,7 @@ export default function HomeView({ user, stats, recent, folders, onSelect, onAdd
         </Section>
       )}
 
-      <div className="grid gap-x-10 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-10 lg:grid-cols-2">
         {stats.mostOpened?.length > 0 && (
           <Section title="Opened most">
             <ol className="overflow-hidden rounded-xl border border-line bg-surface">
@@ -87,7 +87,7 @@ export default function HomeView({ user, stats, recent, folders, onSelect, onAdd
                     className="flex items-center gap-3.5 px-4 py-3 hover:bg-raised/60"
                   >
                     <span className="w-4 font-display text-lg font-bold text-ink-faint tabular-nums">{i + 1}</span>
-                    <Favicon src={l.favicon} />
+                    <Favicon url={l.url} src={l.favicon} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{l.title || l.url}</span>
                       <span className="block truncate text-[12px] text-ink-faint">{hostname(l.url)}</span>
@@ -111,7 +111,7 @@ export default function HomeView({ user, stats, recent, folders, onSelect, onAdd
                   key={f.id} type="button" onClick={() => onSelect({ view: 'folder', folderId: f.id, tag: null })}
                   className="group relative pt-[18px] text-left"
                 >
-                  <span className="absolute top-0 left-3 h-[19px] w-14 rounded-t-md border border-b-0 border-line bg-surface" />
+                  <span className="absolute top-0 left-3 flex h-[19px] w-14 items-center rounded-t-md border border-b-0 border-line bg-surface px-2"><span className="size-2 rounded-full" style={{ background: folderColor(f.color) }} /></span>
                   <span
                     className="relative block rounded-lg border border-line bg-surface px-3.5 py-3 shadow-card transition-shadow group-hover:shadow-lift"
                     style={{ boxShadow: `inset 0 3px 0 ${folderColor(f.color)}` }}

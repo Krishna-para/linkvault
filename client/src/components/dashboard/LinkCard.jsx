@@ -2,17 +2,20 @@ import { useState } from 'react';
 import { motion } from 'motion/react';
 import { Archive, ArchiveRestore, Copy, Pencil, Star, Trash2, TriangleAlert } from 'lucide-react';
 import Highlight from '../ui/Highlight';
+import SiteIcon from '../ui/SiteIcon';
 import { cn, folderColor, hostname, safeUrl, timeAgo } from '../../lib/utils';
 
-function Favicon({ src, className }) {
+/** Site icon with a coloured-letter fallback (see SiteIcon). */
+const Favicon = SiteIcon;
+
+/** Preview image on desktop cards; hides itself if the image fails to load. */
+function CardImage({ src }) {
   const [failed, setFailed] = useState(false);
-  if (!safeUrl(src) || failed) {
-    return <span className={cn('inline-block size-4 shrink-0 rounded-[4px] bg-line', className)} />;
-  }
+  if (!safeUrl(src) || failed) return null;
   return (
     <img
       src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)}
-      className={cn('size-4 shrink-0 rounded-[4px]', className)}
+      className="mb-1 aspect-[1.91/1] w-full rounded-lg border border-line bg-raised object-cover"
     />
   );
 }
@@ -74,8 +77,9 @@ export default function LinkCard({ link, query, showFolder = true, onAction, onT
         style={showTab ? { boxShadow: `inset 0 3px 0 ${tabColor}` } : undefined}
       >
         <div className="flex flex-1 flex-col gap-2 px-4 pt-4 pb-3">
+          {!demo && <CardImage src={link.image} />}
           <div className="flex min-w-0 items-center gap-2 text-[13px] text-ink-faint">
-            <Favicon src={link.favicon} />
+            <Favicon url={link.url} src={link.favicon} />
             <span className="truncate">{hostname(link.url)}</span>
             {link.status === 'broken' && (
               <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-danger/10 px-2 py-0.5 text-[11px] font-semibold text-danger">

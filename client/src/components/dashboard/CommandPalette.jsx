@@ -86,7 +86,7 @@ export default function CommandPalette({ open, onClose, folders, tags, onSelectF
                   <Command.Group heading="Links" className={group}>
                     {results.map((l) => (
                       <Command.Item key={l.id} value={`link-${l.id}`} onSelect={run(() => onOpenLink(l))} className={item}>
-                        <Favicon src={l.favicon} />
+                        <Favicon url={l.url} src={l.favicon} />
                         <div className="min-w-0 flex-1">
                           <div className="truncate font-medium"><Highlight text={l.title || l.url} query={query} /></div>
                           <div className="truncate text-[12px] text-ink-faint">{hostname(l.url)}</div>
