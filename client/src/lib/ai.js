@@ -21,6 +21,7 @@ export function useAiEnabled() {
 export function useAiSuggest(url, ready) {
   const enabled = useAiEnabled();
   const [state, setState] = useState({ status: 'idle' });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!enabled || !ready || !url) { setState({ status: 'idle' }); return undefined; }
     let cancelled = false;
@@ -29,6 +30,6 @@ export function useAiSuggest(url, ready) {
       .then((data) => !cancelled && setState({ status: 'done', data }))
       .catch((err) => !cancelled && setState({ status: 'error', error: err.message }));
     return () => { cancelled = true; };
-  }, [enabled, ready, url]);
-  return state;
+  }, [enabled, ready, url, attempt]);
+  return { ...state, retry: () => setAttempt((n) => n + 1) };
 }

@@ -1,7 +1,8 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  AlarmClock, Archive, ArchiveX, Globe, Home, Inbox, Library, LogOut, Plus, Star, TriangleAlert, X,
+  AlarmClock, Archive, ArchiveX, Compass, Globe, Home, Inbox, Library, LogOut, Plus, Star, TriangleAlert, X,
 } from 'lucide-react';
 import Logo from '../ui/Logo';
 import ThemeToggle from '../ui/ThemeToggle';
@@ -160,6 +161,14 @@ function SidebarContent({ stats, folders, tags, filter, onSelect, onCreateFolder
             </NavItem>
           );
         })}
+        <Link
+          to="/explore" onClick={onClose}
+          className="group flex items-center gap-3 rounded-[14px] px-2 py-[5px] text-[14px] font-medium text-ink-soft hover:bg-raised hover:text-ink"
+        >
+          <IconTile color="#0ea5e9"><Compass className="size-4" strokeWidth={2.3} /></IconTile>
+          <span className="flex-1">Explore</span>
+          <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-bold text-sky-700 dark:bg-sky-400/15 dark:text-sky-300">New</span>
+        </Link>
       </nav>
 
       <SectionLabel action={(

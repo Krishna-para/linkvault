@@ -401,3 +401,83 @@ describe('streak maths', () => {
     expect(streaks([], '2026-12-19')).toEqual({ current: 0, best: 0 });
   });
 });
+
+describe('Share and Explore', () => {
+  async function other(email = 'ravi@example.com', name = 'Ravi Kumar') {
+    const res = await request(app).post('/api/auth/register').send({ name, email, password: 'supersecret1' });
+    return { Authorization: `Bearer ${res.body.accessToken}` };
+  }
+  async function sharedFolder({ listed = true } = {}) {
+    const { body: folder } = await request(app).post('/api/folders').set(auth).send({ name: 'DSA sheet', emoji: '🧩', color: 'violet' });
+    await request(app).post('/api/links').set(auth).send({ url: 'https://leetcode.com/problems/two-sum/', folderId: folder.id, tags: ['arrays'], notes: 'private' });
+    await request(app).post('/api/links').set(auth).send({ url: 'https://neetcode.io/roadmap', folderId: folder.id });
+    const { body } = await request(app).patch(`/api/folders/${folder.id}`).set(auth)
+      .send({ isPublic: true, isListed: listed, description: 'Start here' });
+    return body;
+  }
+
+  test('Explore shows only collections listed by their owner, with a short owner name', async () => {
+    await db.query("UPDATE users SET name = 'Asha Verma'");
+    const listed = await sharedFolder();
+    expect(listed).toMatchObject({ isPublic: true, isListed: true, description: 'Start here' });
+    const { body: hidden } = await request(app).post('/api/folders').set(auth).send({ name: 'Link only' });
+    await request(app).post('/api/links').set(auth).send({ url: 'https://a.com', folderId: hidden.id });
+    await request(app).patch(`/api/folders/${hidden.id}`).set(auth).send({ isPublic: true });
+
+    const { body } = await request(app).get('/api/public/explore');
+    expect(body.data.map((c) => c.name)).toEqual(['DSA sheet']);
+    expect(body.data[0]).toMatchObject({ owner: 'Asha V.', linkCount: 2, emoji: '🧩', kinds: { problem: 1, website: 1 } });
+    expect(body.data[0].covers).toHaveLength(2);
+    expect((await request(app).get('/api/public/explore?search=arrays')).body.data).toHaveLength(1);
+    expect((await request(app).get('/api/public/explore?search=zzz')).body.data).toHaveLength(0);
+
+    // making it private takes it off Explore too
+    const priv = await request(app).patch(`/api/folders/${listed.id}`).set(auth).send({ isPublic: false });
+    expect(priv.body.isListed).toBe(false);
+    expect((await request(app).get('/api/public/explore')).body.data).toHaveLength(0);
+  });
+
+  test('copy to my vault: new folder, tags kept, notes and progress not copied, duplicates skipped', async () => {
+    const shared = await sharedFolder();
+    const ravi = await other();
+    await request(app).post('/api/links').set(ravi).send({ url: 'https://neetcode.io/roadmap' });
+    await request(app).post('/api/folders').set(ravi).send({ name: 'DSA sheet' });
+
+    const before = await request(app).get(`/api/public/collections/${shared.slug}`).set(ravi);
+    expect(before.body.mine).toBe(false);
+    expect(before.body.links.find((l) => l.url.includes('neetcode')).saved).toBe(true);
+
+    const res = await request(app).post(`/api/collections/${shared.slug}/copy`).set(ravi);
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ added: 1, skipped: 1, folder: { name: 'DSA sheet (2)', emoji: '🧩' } });
+
+    const { body: links } = await request(app).get(`/api/links?folderId=${res.body.folder.id}`).set(ravi);
+    expect(links.data).toHaveLength(1);
+    expect(links.data[0]).toMatchObject({ kind: 'problem', tags: ['arrays'], notes: null, progress: 'todo' });
+
+    const pub = await request(app).get(`/api/public/collections/${shared.slug}`);
+    expect(pub.body.copyCount).toBe(1);
+    expect(pub.body.viewCount).toBeGreaterThanOrEqual(2);
+
+    // you can't copy your own collection; private ones can't be copied
+    expect((await request(app).post(`/api/collections/${shared.slug}/copy`).set(auth)).status).toBe(400);
+    await request(app).patch(`/api/folders/${shared.id}`).set(auth).send({ isPublic: false });
+    expect((await request(app).post(`/api/collections/${shared.slug}/copy`).set(ravi)).status).toBe(404);
+  });
+
+  test('the owner sees their own page as theirs and their views are not counted', async () => {
+    const shared = await sharedFolder({ listed: false });
+    const { body } = await request(app).get(`/api/public/collections/${shared.slug}`).set(auth);
+    expect(body).toMatchObject({ mine: true, viewCount: 0, listed: false });
+  });
+
+  test('starter collections for Explore can be seeded twice without duplicates', async () => {
+    const { seedExplore, COLLECTIONS } = require('../src/db/seedExplore');
+    expect(await seedExplore()).toBe(COLLECTIONS.length);
+    expect(await seedExplore()).toBe(0);
+    const { body } = await request(app).get('/api/public/explore?sort=new');
+    expect(body.data).toHaveLength(COLLECTIONS.length);
+    const login = await request(app).post('/api/auth/login').send({ email: 'picks@linkvault.local', password: '' });
+    expect(login.status).not.toBe(200);
+  });
+});

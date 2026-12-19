@@ -34,7 +34,7 @@ export default function SharePage() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(null);
   const [error, setError] = useState('');
-  const [touched, setTouched] = useState({ folder: false, tags: false });
+  const [touched, setTouched] = useState({ folder: false, tags: false, notes: false });
   const [applied, setApplied] = useState('');
   const ai = useAiSuggest(preview?.url, !!preview && !preview.alreadySavedId);
 
@@ -43,9 +43,11 @@ export default function SharePage() {
     if (ai.status !== 'done') return;
     const folder = !touched.folder && ai.data.folderId ? folders.find((f) => f.id === ai.data.folderId) : null;
     const tagList = !touched.tags && !tags.trim() ? ai.data.tags : [];
+    const note = !touched.notes && !notes.trim() ? ai.data.note : null;
     if (folder) setFolderId(folder.id);
     if (tagList.length) setTags(tagList.join(', '));
-    setApplied(describeApplied({ tags: tagList, folder }));
+    if (note) setNotes(note);
+    setApplied(describeApplied({ tags: tagList, folder, note }));
   }, [ai]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -180,11 +182,11 @@ export default function SharePage() {
                   </div>
                   <label className="grid gap-1.5">
                     <span className="text-sm font-medium text-ink-soft">Tags</span>
-                    <input className="input" value={tags} onChange={(e) => { setTouched((t) => ({ ...t, tags: true })); setTags(e.target.value); }} placeholder="dsa, interview" />
+                    <input className="input" value={tags} onChange={(e) => { setTouched((t) => ({ ...t, tags: true })); setTags(e.target.value); }} placeholder="AI fills these in, or type your own: dsa, interview" />
                   </label>
                   <label className="grid gap-1.5">
                     <span className="text-sm font-medium text-ink-soft">Note <span className="font-normal text-ink-faint">(optional)</span></span>
-                    <textarea className="input min-h-[64px]" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Why are you saving this?" />
+                    <textarea className="input min-h-[64px]" value={notes} onChange={(e) => { setTouched((t) => ({ ...t, notes: true })); setNotes(e.target.value); }} placeholder="Why are you saving this?" />
                   </label>
                 </div>
               )}

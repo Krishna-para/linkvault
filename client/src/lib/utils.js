@@ -34,8 +34,8 @@ export const FOLDER_COLORS = {
 };
 export const folderColor = (name) => FOLDER_COLORS[name] || FOLDER_COLORS.indigo;
 
-/** Pluralize: plural(3, 'link') → "3 links" */
-export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+/** Pluralize: plural(3, 'link') → "3 links", plural(2, 'copy', 'copies') → "2 copies" */
+export const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
 /** YouTube video id from any YouTube URL (watch, youtu.be, shorts, live, embed). */
 export function youtubeId(url) {
