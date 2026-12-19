@@ -18,21 +18,19 @@ const request = require('supertest');
 const app = require('../src/app');
 const db = require('../src/db');
 const migrate = require('../src/db/migrate');
+const { signUp } = require('./helpers');
 
 let tokens;
 let auth;
 
-async function register(email = 'asha@example.com') {
-  const res = await request(app).post('/api/auth/register').send({ name: 'Asha', email, password: 'supersecret1' });
-  return res.body;
-}
+const register = (email = 'asha@example.com') => signUp(app, { email });
 
 beforeAll(async () => {
   await migrate();
 });
 
 beforeEach(async () => {
-  await db.query('TRUNCATE users, refresh_tokens, folders, links, tags, link_tags RESTART IDENTITY CASCADE');
+  await db.query('TRUNCATE users, refresh_tokens, folders, links, tags, link_tags, otp_codes RESTART IDENTITY CASCADE');
   tokens = await register();
   auth = { Authorization: `Bearer ${tokens.accessToken}` };
 });
@@ -42,7 +40,7 @@ afterAll(async () => {
 });
 
 describe('auth', () => {
-  test('register returns tokens and hides the password hash', () => {
+  test('signing up and confirming the email returns tokens and hides the password hash', () => {
     expect(tokens.accessToken).toBeDefined();
     expect(tokens.refreshToken).toBeDefined();
     expect(tokens.user).toEqual(expect.objectContaining({ email: 'asha@example.com', name: 'Asha' }));
@@ -404,8 +402,8 @@ describe('streak maths', () => {
 
 describe('Share and Explore', () => {
   async function other(email = 'ravi@example.com', name = 'Ravi Kumar') {
-    const res = await request(app).post('/api/auth/register').send({ name, email, password: 'supersecret1' });
-    return { Authorization: `Bearer ${res.body.accessToken}` };
+    const res = await signUp(app, { name, email });
+    return { Authorization: `Bearer ${res.accessToken}` };
   }
   async function sharedFolder({ listed = true } = {}) {
     const { body: folder } = await request(app).post('/api/folders').set(auth).send({ name: 'DSA sheet', emoji: '🧩', color: 'violet' });

@@ -159,3 +159,20 @@ ALTER TABLE folders ADD COLUMN IF NOT EXISTS copy_count INTEGER NOT NULL DEFAULT
 -- the public collection this folder was copied from (kept for credit, cleared if the original is deleted)
 ALTER TABLE folders ADD COLUMN IF NOT EXISTS copied_from INTEGER REFERENCES folders(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_folders_explore ON folders(listed_at DESC) WHERE is_public AND is_listed;
+
+-- ============================================================
+-- v8: email verification goes live
+-- ============================================================
+-- One-off steps that must run only once go through this table
+CREATE TABLE IF NOT EXISTS app_migrations (
+  name   VARCHAR(100) PRIMARY KEY,
+  ran_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+-- Accounts made before email codes existed count as verified, so nobody gets locked out
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM app_migrations WHERE name = 'v8_verify_existing_users') THEN
+    UPDATE users SET email_verified_at = COALESCE(email_verified_at, created_at) WHERE email IS NOT NULL;
+    INSERT INTO app_migrations (name) VALUES ('v8_verify_existing_users');
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS idx_users_created ON users(created_at DESC);

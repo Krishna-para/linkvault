@@ -14,6 +14,7 @@ const app = require('../src/app');
 const db = require('../src/db');
 const migrate = require('../src/db/migrate');
 const config = require('../src/config');
+const { signUp } = require('./helpers');
 
 let auth;
 const realFetch = global.fetch;
@@ -29,9 +30,9 @@ function gemini(answer, status = 200) {
 
 beforeAll(async () => { await migrate(); });
 beforeEach(async () => {
-  await db.query('TRUNCATE users, refresh_tokens, folders, links, tags, link_tags RESTART IDENTITY CASCADE');
-  const res = await request(app).post('/api/auth/register').send({ name: 'Asha', email: 'a@x.com', password: 'supersecret1' });
-  auth = { Authorization: `Bearer ${res.body.accessToken}` };
+  await db.query('TRUNCATE users, refresh_tokens, folders, links, tags, link_tags, otp_codes RESTART IDENTITY CASCADE');
+  const res = await signUp(app, { email: 'a@x.com' });
+  auth = { Authorization: `Bearer ${res.accessToken}` };
   config.ai.geminiKey = 'test-key';
 });
 afterEach(() => { global.fetch = realFetch; });

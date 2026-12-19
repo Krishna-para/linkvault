@@ -10,6 +10,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'));
 const SharePage = lazy(() => import('./pages/SharePage'));
 const PublicCollection = lazy(() => import('./pages/PublicCollection'));
 const Explore = lazy(() => import('./pages/Explore'));
+const Admin = lazy(() => import('./pages/Admin'));
 
 /** Only allow redirects inside this site (blocks "next=//evil.com"). */
 const safeNext = (value) => (value && value.startsWith('/') && !value.startsWith('//') ? value : '/app');
@@ -38,10 +39,12 @@ export default function App() {
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<GuestOnly><AuthPage mode="login" /></GuestOnly>} />
           <Route path="/signup" element={<GuestOnly><AuthPage mode="signup" /></GuestOnly>} />
+          <Route path="/forgot" element={<GuestOnly><AuthPage mode="forgot" /></GuestOnly>} />
           <Route path="/app" element={<RequireAuth><Dashboard /></RequireAuth>} />
           <Route path="/share" element={<RequireAuth><SharePage /></RequireAuth>} />
           <Route path="/c/:slug" element={<PublicCollection />} />
           <Route path="/explore" element={<Explore />} />
+          <Route path="/admin" element={<RequireAuth><Admin /></RequireAuth>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>
