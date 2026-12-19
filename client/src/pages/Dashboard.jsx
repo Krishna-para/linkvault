@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence } from 'motion/react';
-import { Copy, Globe, Lock, Pencil, Plus, SearchX, Trash2, X } from 'lucide-react';
+import { Copy, ExternalLink, Globe, Hash, Lock, MoreHorizontal, Pencil, Plus, SearchX, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -9,7 +9,6 @@ import { useDialog } from '../context/DialogContext';
 import useDebounce from '../hooks/useDebounce';
 import Sidebar, { VIEWS } from '../components/dashboard/Sidebar';
 import Topbar from '../components/dashboard/Topbar';
-import MobileNav from '../components/dashboard/MobileNav';
 import HomeView from '../components/dashboard/HomeView';
 import LinkCard from '../components/dashboard/LinkCard';
 import LinkRow from '../components/dashboard/LinkRow';
@@ -17,7 +16,16 @@ import AddLinkDialog from '../components/dashboard/AddLinkDialog';
 import EditLinkDialog from '../components/dashboard/EditLinkDialog';
 import FolderDialog from '../components/dashboard/FolderDialog';
 import CommandPalette from '../components/dashboard/CommandPalette';
-import Logo from '../components/ui/Logo';
+import { useIsMobile } from '../hooks/useMediaQuery';
+import MobileNav from '../components/mobile/MobileNav';
+import MobileHeader from '../components/mobile/MobileHeader';
+import MobileHome from '../components/mobile/MobileHome';
+import MobileFolders from '../components/mobile/MobileFolders';
+import MobileLinkRow from '../components/mobile/MobileLinkRow';
+import FilterChips from '../components/mobile/FilterChips';
+import LinkActionSheet from '../components/mobile/LinkActionSheet';
+import AccountSheet from '../components/mobile/AccountSheet';
+import BottomSheet, { SheetButton } from '../components/mobile/BottomSheet';
 import { folderColor, plural, safeUrl } from '../lib/utils';
 
 const PAGE_SIZE = 24;
@@ -96,6 +104,14 @@ export default function Dashboard() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
+  // phone-only UI
+  const isMobile = useIsMobile();
+  const [searchMode, setSearchMode] = useState(false);
+  const [sheetLink, setSheetLink] = useState(null);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
+  const [folderSheetOpen, setFolderSheetOpen] = useState(false);
+
   // Home-screen app shortcuts open straight into "Add link" or search
   const [params, setParams] = useSearchParams();
   useEffect(() => {
@@ -105,6 +121,10 @@ export default function Dashboard() {
     if (action === 'search') setPaletteOpen(true);
     setParams({}, { replace: true });
   }, [params, setParams]);
+
+  useEffect(() => {
+    if (!isMobile && filter.view === 'folders') setFilterState({ view: 'all', folderId: null, tag: null });
+  }, [isMobile, filter.view]);
 
   // Searching from Home switches to "All links" so results show up
   const view = filter.view === 'home' && search ? 'all' : filter.view;
@@ -129,10 +149,11 @@ export default function Dashboard() {
       setRecent(res.data);
       return;
     }
+    if (view === 'folders') return;
     const res = await api.get(`/links?${buildQuery({ filter: { ...filter, view }, search, sort, page })}`);
-    setLinks(res.data);
+    setLinks((prev) => (isMobile && page > 1 ? [...prev, ...res.data] : res.data));
     setPagination(res.pagination);
-  }, [filter, view, search, sort, page]);
+  }, [filter, view, search, sort, page, isMobile]);
 
   const reload = useCallback(async () => {
     try { await Promise.all([loadSidebar(), loadLinks()]); } catch (err) { toast(err.message, 'error'); }
@@ -268,6 +289,211 @@ export default function Dashboard() {
   if (currentFolder) heading = currentFolder.name;
   if (search) heading = `Results for “${search}”`;
 
+
+  // ======================= PHONE LAYOUT =======================
+  if (isMobile) {
+    const tab = searchMode ? 'search' : view === 'home' ? 'home' : (view === 'folders' || view === 'folder') ? 'folders' : 'links';
+    const goTab = (next) => {
+      setSearchMode(next === 'search');
+      if (next !== 'search') setSearchInput('');
+      if (next === 'home') setFilter({ view: 'home', folderId: null, tag: null });
+      if (next === 'links') setFilter({ view: 'all', folderId: null, tag: null });
+      if (next === 'search') setFilter({ view: 'all', folderId: null, tag: null });
+      if (next === 'folders') setFilter({ view: 'folders', folderId: null, tag: null });
+    };
+    const openFolder = (id) => { setSearchMode(false); setFilter({ view: 'folder', folderId: id, tag: null }); };
+    const openTag = (tag) => { setSearchMode(false); setSearchInput(''); setFilter({ view: 'all', folderId: null, tag }); };
+    const tools = { onImport: importBookmarks, onExport: exportLinks, onCheckLinks: checkLinks };
+    const header = { user, onAccount: () => setAccountOpen(true) };
+
+    const list = (
+      <>
+        {loading && !links.length ? (
+          <ul className="-mx-4 divide-y divide-line">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <li key={i} className="flex items-center gap-3 px-4 py-3">
+                <div className="h-[62px] w-[88px] animate-pulse rounded-lg bg-raised" />
+                <div className="flex-1"><div className="h-4 w-4/5 animate-pulse rounded bg-raised" /><div className="mt-2 h-3 w-1/2 animate-pulse rounded bg-raised" /></div>
+              </li>
+            ))}
+          </ul>
+        ) : links.length === 0 ? (
+          <div className="px-4 py-16 text-center">
+            {search && <SearchX className="mx-auto size-10 text-ink-faint" />}
+            <p className="mt-3 text-ink-soft">
+              {search ? `Nothing matches “${search}”. Try a word from the title, the site or your notes.` : EMPTY_TEXT[view]}
+            </p>
+            {!search && view !== 'broken' && view !== 'archived' && (
+              <button type="button" className="btn btn-primary mt-6 px-6 py-3" onClick={() => setAddOpen(true)}><Plus className="size-5" /> Add a link</button>
+            )}
+          </div>
+        ) : (
+          <>
+            <p className="mt-1 mb-2 text-[13px] text-ink-faint">{plural(pagination.total, 'link')}</p>
+            <ul className="-mx-4 divide-y divide-line border-y border-line bg-surface">
+              <AnimatePresence initial={false}>
+                {links.map((l) => (
+                  <MobileLinkRow key={l.id} link={l} query={search} showFolder={view !== 'folder'} onAction={handleAction} onMore={setSheetLink} />
+                ))}
+              </AnimatePresence>
+            </ul>
+            {page < pagination.totalPages && (
+              <button type="button" className="btn btn-quiet mt-5 w-full py-3" onClick={() => setPage(page + 1)} disabled={loading}>
+                {loading ? 'Loading…' : `Show more (${pagination.total - links.length} left)`}
+              </button>
+            )}
+          </>
+        )}
+      </>
+    );
+
+    let screen;
+    if (tab === 'home') {
+      screen = (
+        <>
+          <MobileHeader title="LinkVault" tools={tools} {...header} />
+          {!statsLoaded ? <div className="mt-4 h-40 animate-pulse rounded-2xl bg-raised" /> : (
+            <MobileHome
+              user={user} stats={stats} recent={recent} folders={folders}
+              onSelect={(f) => { setSearchMode(false); setFilter(f); }} onOpenFolder={openFolder}
+              onAdd={() => setAddOpen(true)} onNewFolder={() => setFolderDialog({})}
+              onAction={handleAction} onMore={setSheetLink} onSeeAll={() => goTab('links')}
+            />
+          )}
+        </>
+      );
+    } else if (tab === 'search') {
+      screen = (
+        <>
+          <MobileHeader title="Search" {...header}>
+            <div className="relative mt-1">
+              <input
+                type="search" autoFocus value={searchInput} onChange={(e) => onSearch(e.target.value)}
+                placeholder="Titles, sites, notes, tags…" aria-label="Search your links"
+                className="input rounded-full py-3 pl-5 text-base [&::-webkit-search-cancel-button]:hidden"
+              />
+              {searchInput && (
+                <button type="button" onClick={() => onSearch('')} className="absolute top-1/2 right-2 grid size-9 -translate-y-1/2 place-items-center rounded-full text-ink-faint" aria-label="Clear search">
+                  <X className="size-5" />
+                </button>
+              )}
+            </div>
+          </MobileHeader>
+          {search ? list : (
+            <div className="mt-4">
+              <p className="text-[15px] text-ink-soft">Search finds words in titles, page descriptions, your notes and tags.</p>
+              {tags.some((t) => t.linkCount > 0) && (
+                <>
+                  <h2 className="mt-7 mb-3 text-[17px] font-semibold">Browse by tag</h2>
+                  <div className="flex flex-wrap gap-2">
+                    {tags.filter((t) => t.linkCount > 0).map((t) => (
+                      <button key={t.id} type="button" onClick={() => openTag(t.name)} className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-3.5 py-2 text-[14px] font-medium text-ink-soft active:bg-raised">
+                        <Hash className="size-3.5" />{t.name}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </>
+      );
+    } else if (tab === 'folders' && view === 'folders') {
+      screen = (
+        <>
+          <MobileHeader title="Folders" {...header} />
+          <MobileFolders folders={folders} tags={tags} onOpenFolder={openFolder} onNewFolder={() => setFolderDialog({})} onTag={openTag} />
+        </>
+      );
+    } else if (tab === 'folders') {
+      screen = (
+        <>
+          <MobileHeader title={currentFolder?.name || 'Folder'} onBack={() => goTab('folders')} {...header}>
+            {currentFolder && <div className="flex items-center gap-2 pt-1">
+              <span className="size-3 rounded-[4px]" style={{ background: folderColor(currentFolder.color) }} />
+              <button
+                type="button" onClick={toggleShare}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-semibold ${currentFolder.isPublic ? 'bg-ok/12 text-ok' : 'bg-raised text-ink-soft'}`}
+              >
+                {currentFolder.isPublic ? <Globe className="size-3.5" /> : <Lock className="size-3.5" />}
+                {currentFolder.isPublic ? 'Public' : 'Private'}
+              </button>
+              <button type="button" onClick={() => setFolderSheetOpen(true)} className="ml-auto inline-flex items-center gap-1 rounded-full bg-raised px-3 py-1.5 text-[13px] font-semibold text-ink-soft">
+                <MoreHorizontal className="size-4" /> Options
+              </button>
+            </div>}
+          </MobileHeader>
+          {list}
+        </>
+      );
+    } else {
+      screen = (
+        <>
+          <MobileHeader title="Links" tools={tools} {...header}>
+            <FilterChips
+              view={view} stats={stats} tag={filter.tag} sort={sort}
+              onView={(v) => setFilter((f) => ({ ...f, view: v, folderId: null }))}
+              onClearTag={() => setFilter((f) => ({ ...f, tag: null }))}
+              onSort={() => setSortOpen(true)}
+            />
+          </MobileHeader>
+          {list}
+        </>
+      );
+    }
+
+    return (
+      <div className="min-h-dvh overflow-x-clip">
+        <main className="px-4 pb-32">{screen}</main>
+
+        <MobileNav tab={tab} onTab={goTab} onAdd={() => setAddOpen(true)} />
+
+        <LinkActionSheet link={sheetLink} folders={folders} onClose={() => setSheetLink(null)} onAction={handleAction} onMove={moveLink} />
+        <AccountSheet open={accountOpen} onClose={() => setAccountOpen(false)} user={user} onLogout={logout} />
+
+        <BottomSheet open={sortOpen} onClose={() => setSortOpen(false)} label="Sort links">
+          <p className="px-5 pt-1 pb-2 text-[15px] font-semibold">Sort by</p>
+          {[['', 'Newest first'], ['oldest', 'Oldest first'], ['title', 'Title A–Z'], ['popular', 'Most opened']].map(([value, label]) => (
+            <button
+              key={value} type="button" onClick={() => { setSort(value); setSortOpen(false); }}
+              className={`flex w-full items-center justify-between px-5 py-3.5 text-left text-[16px] active:bg-raised ${sort === value ? 'font-semibold text-cobalt' : ''}`}
+            >
+              {label}{sort === value && <span className="size-2 rounded-full bg-cobalt" />}
+            </button>
+          ))}
+        </BottomSheet>
+
+        <BottomSheet open={folderSheetOpen && !!currentFolder} onClose={() => setFolderSheetOpen(false)} label="Folder options">
+          {currentFolder && (
+            <div className="py-1">
+              <SheetButton icon={currentFolder.isPublic ? Lock : Globe} onClick={() => { setFolderSheetOpen(false); toggleShare(); }}>
+                {currentFolder.isPublic ? 'Make private' : 'Make public and copy link'}
+              </SheetButton>
+              {currentFolder.isPublic && (
+                <>
+                  <SheetButton icon={Copy} onClick={() => { setFolderSheetOpen(false); navigator.clipboard.writeText(`${window.location.origin}${currentFolder.publicUrl}`); toast('Public link copied'); }}>
+                    Copy public link
+                  </SheetButton>
+                  <SheetButton icon={ExternalLink} onClick={() => { setFolderSheetOpen(false); window.open(currentFolder.publicUrl, '_blank', 'noopener'); }}>
+                    Open public page
+                  </SheetButton>
+                </>
+              )}
+              <SheetButton icon={Pencil} onClick={() => { setFolderSheetOpen(false); setFolderDialog({ folder: currentFolder }); }}>Rename or change colour</SheetButton>
+              <div className="my-1.5 h-px bg-line" />
+              <SheetButton icon={Trash2} danger onClick={() => { setFolderSheetOpen(false); deleteFolder(); }}>Delete folder</SheetButton>
+            </div>
+          )}
+        </BottomSheet>
+
+        <AddLinkDialog open={addOpen} onClose={() => setAddOpen(false)} folders={folders} defaultFolderId={currentFolder?.id} onSaved={reload} />
+        <EditLinkDialog link={editing} folders={folders} onClose={() => setEditing(null)} onSaved={reload} />
+        <FolderDialog open={!!folderDialog} folder={folderDialog?.folder} onClose={() => setFolderDialog(null)} onSubmit={saveFolder} />
+      </div>
+    );
+  }
+
+  // ======================= DESKTOP LAYOUT =======================
   return (
     <div className="flex min-h-screen">
       <Sidebar
@@ -276,8 +502,7 @@ export default function Dashboard() {
         user={user} onLogout={logout} open={menuOpen} onClose={() => setMenuOpen(false)}
       />
 
-      <main className="min-w-0 flex-1 px-4 pt-[max(env(safe-area-inset-top),16px)] pb-28 sm:px-8 lg:pt-6 lg:pb-12">
-        <div className="mb-4 flex items-center lg:hidden"><Logo /></div>
+      <main className="min-w-0 flex-1 overflow-x-clip px-8 pt-6 pb-12">
 
         <Topbar
           search={searchInput} onSearch={onSearch} sort={sort} onSort={setSort} layout={layout} onLayout={setLayout}
@@ -379,11 +604,6 @@ export default function Dashboard() {
           )}
         </div>
       </main>
-
-      <MobileNav
-        view={view} onSelect={setFilter} onAdd={() => setAddOpen(true)}
-        onSearch={() => setPaletteOpen(true)} onMenu={() => setMenuOpen(true)}
-      />
 
       <AddLinkDialog
         open={addOpen} onClose={() => setAddOpen(false)} folders={folders}

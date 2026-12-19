@@ -31,7 +31,7 @@ LinkVault is designed as **a card catalog for the internet**: every saved link i
 - **Command palette** (`Ctrl K`): search every link, jump to any folder or tag, run actions
 - **Drag a card onto a folder** in the sidebar to move it
 - **Undo** for archiving, and confirmation dialogs instead of browser pop-ups
-- **Phone layout** with a bottom navigation bar and a slide-out folder menu
+- **Phone-first layout**: fixed bottom tabs (Home, Links, +, Search, Folders), compact rows with thumbnails, swipeable folder tiles and filter chips, and a bottom sheet of big actions on every link (Open, Share, Copy, Favorite, Move to folder, Edit, Archive, Delete)
 - Keyboard shortcuts: `/` search, `N` add link, `Ctrl K` command palette
 - Respects the "reduce motion" accessibility setting
 

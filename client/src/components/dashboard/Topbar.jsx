@@ -42,7 +42,6 @@ const menuItem = 'flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-lef
 export default function Topbar({
   search, onSearch, sort, onSort, layout, onLayout, onAdd, onOpenPalette, onImport, onExport, onCheckLinks, showListControls,
 }) {
-  const fileRef = useRef(null);
   const inputRef = useRef(null);
 
   // "/" focuses search; Ctrl/Cmd+K opens the command palette
@@ -115,9 +114,23 @@ export default function Topbar({
         </>
       )}
 
+      <ToolsMenu onImport={onImport} onExport={onExport} onCheckLinks={onCheckLinks} />
+
+      <button type="button" onClick={onAdd} className="btn btn-primary hidden py-[11px] lg:inline-flex" title="Add link (N)">
+        <Plus className="size-[18px]" strokeWidth={2.4} /> Add link
+      </button>
+    </div>
+  );
+}
+
+/** The ⋯ menu: import, export and link check. Shared by the desktop top bar and the phone header. */
+export function ToolsMenu({ onImport, onExport, onCheckLinks, buttonClassName = 'icon-btn size-[42px] border border-line bg-surface' }) {
+  const fileRef = useRef(null);
+  return (
+    <>
       <Menu
         trigger={({ toggle }) => (
-          <button type="button" onClick={toggle} className="icon-btn size-[42px] border border-line bg-surface" aria-label="More actions">
+          <button type="button" onClick={toggle} className={buttonClassName} aria-label="More actions">
             <MoreHorizontal className="size-5" />
           </button>
         )}
@@ -135,10 +148,6 @@ export default function Topbar({
         ref={fileRef} type="file" accept=".html,.htm" className="hidden"
         onChange={(e) => { if (e.target.files[0]) onImport(e.target.files[0]); e.target.value = ''; }}
       />
-
-      <button type="button" onClick={onAdd} className="btn btn-primary hidden py-[11px] lg:inline-flex" title="Add link (N)">
-        <Plus className="size-[18px]" strokeWidth={2.4} /> Add link
-      </button>
-    </div>
+    </>
   );
 }
