@@ -20,7 +20,7 @@ router.get('/collections/:slug', validate({ params: slugParam }), asyncHandler(a
 
   // Only expose safe fields — no private notes, click counts or archived links
   const { rows: links } = await db.query(
-    `SELECT l.url, l.title, l.description, l.favicon, l.image, l.created_at AS "createdAt",
+    `SELECT l.url, l.title, l.description, l.favicon, l.image, l.kind, l.meta, l.created_at AS "createdAt",
             COALESCE(array_agg(t.name ORDER BY t.name) FILTER (WHERE t.id IS NOT NULL), '{}') AS tags
      FROM links l
      LEFT JOIN link_tags lt ON lt.link_id = l.id

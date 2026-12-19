@@ -24,7 +24,7 @@ function Section({ title, action, children }) {
 }
 
 /** Dashboard home: what you saved lately, what you open most, and your folders. */
-export default function HomeView({ user, stats, recent, folders, onSelect, onAdd, onNewFolder, onAction, onTagClick }) {
+export default function HomeView({ user, stats, recent, inProgress = [], folders, onSelect, onAdd, onNewFolder, onAction, onTagClick }) {
   const firstName = (user?.name || '').split(' ')[0];
   const active = stats.total - stats.archived;
 
@@ -47,8 +47,8 @@ export default function HomeView({ user, stats, recent, folders, onSelect, onAdd
       <h1 className="text-[34px] leading-tight font-bold tracking-tight sm:text-[40px]">{greeting()}, {firstName}.</h1>
       <p className="mt-2 max-w-[60ch] text-lg text-ink-soft">
         You have {plural(active, 'link')} in your catalog
-        {stats.addedThisWeek > 0 ? `, ${stats.addedThisWeek} of them saved this week` : ''}
-        {stats.favorites > 0 ? `, and ${plural(stats.favorites, 'favorite')}` : ''}.
+        {stats.todo > 0 ? `, ${stats.todo} still to do` : ''}
+        {stats.doneThisWeek > 0 ? `, and you finished ${stats.doneThisWeek} this week` : ''}.
       </p>
 
       <InstallApp className="mt-6" />
@@ -62,6 +62,17 @@ export default function HomeView({ user, stats, recent, folders, onSelect, onAdd
           <span className="flex-1"><strong>{plural(stats.broken, 'link')}</strong> stopped loading. Review them before you need them.</span>
           <span className="font-semibold text-danger">Review</span>
         </button>
+      )}
+
+      {inProgress.length > 0 && (
+        <Section
+          title="Continue where you left off"
+          action={<button type="button" className="text-sm font-semibold text-cobalt hover:underline" onClick={() => onSelect({ view: 'all', folderId: null, tag: null, progress: 'doing' })}>See all in progress</button>}
+        >
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,290px),1fr))] gap-x-4 gap-y-5">
+            {inProgress.map((l) => <LinkCard key={l.id} link={l} onAction={onAction} onTagClick={onTagClick} />)}
+          </div>
+        </Section>
       )}
 
       {recent.length > 0 && (

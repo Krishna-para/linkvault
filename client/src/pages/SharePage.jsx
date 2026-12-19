@@ -86,6 +86,7 @@ export default function SharePage() {
     id: 'share', url: preview.url, title: preview.title, description: preview.description, favicon: preview.favicon,
     folderName: folder?.name, folderColor: folder?.color, tags: parseTags(tags).map((t) => t.toLowerCase()),
     notes: notes.trim() || null, createdAt: new Date().toISOString(), status: preview.status,
+    kind: preview.kind, meta: preview.meta, image: preview.image,
   };
 
   return (

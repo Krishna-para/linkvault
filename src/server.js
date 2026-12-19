@@ -3,6 +3,7 @@ const config = require('./config');
 const db = require('./db');
 const migrate = require('./db/migrate');
 const { startLinkCheckerJob } = require('./jobs/linkChecker');
+const { enrichSoon } = require('./jobs/enrich');
 
 async function start() {
   await migrate(); // schema uses IF NOT EXISTS, so this is safe on every boot
@@ -10,6 +11,7 @@ async function start() {
     console.log(`🔗 LinkVault running on http://localhost:${config.port}`);
   });
   const job = startLinkCheckerJob();
+  enrichSoon(); // upgrade links saved before smart types existed
 
   const shutdown = async (signal) => {
     console.log(`${signal} received, shutting down…`);

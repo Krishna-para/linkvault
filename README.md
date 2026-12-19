@@ -35,6 +35,24 @@ LinkVault is designed as **a card catalog for the internet**: every saved link i
 - Keyboard shortcuts: `/` search, `N` add link, `Ctrl K` command palette
 - Respects the "reduce motion" accessibility setting
 
+## 🧠 Smart cards (built for students)
+
+LinkVault recognises what you saved and shows the facts that matter for it:
+
+| Link | What the card shows | Where it comes from |
+|---|---|---|
+| YouTube video / Short / playlist | Thumbnail, **duration**, channel | The page's own data |
+| LeetCode problem | **Easy / Medium / Hard**, problem number, topics | LeetCode's public GraphQL API |
+| Codeforces, GeeksforGeeks, HackerRank, CodeChef… | Platform name | The URL |
+| GitHub repo | **Stars**, main language, forks | GitHub's public REST API (`GITHUB_TOKEN` optional) |
+| Article / blog post | **Reading time**, author | Counting the real text (menus and code blocks ignored) |
+| PDF | File size | The server's response headers |
+| Job posting (LinkedIn, Naukri, Internshala, Wellfound, Greenhouse, Lever…) | **Company, location, apply-by date** (red when 3 days or less) | The page's `JobPosting` structured data |
+
+Every link also has a status, **To do → In progress → Done**, set with one tap on the circle. Filter by status and by type ("Videos to do", "Problems done"), and the home page shows what you're in the middle of under *Continue where you left off*.
+
+Links saved before this feature existed, and imported bookmarks, are analysed in the background a few at a time.
+
 ## 📱 Install it like an app (PWA)
 
 LinkVault is a **Progressive Web App**: it installs on a phone or computer from the browser, gets its own icon, opens full screen, and keeps working when you lose signal.
@@ -175,7 +193,7 @@ npm run dev:client            # terminal 2: React app on http://localhost:5173 (
 createdb linkvault_test
 npm test
 ```
-42 tests cover auth, token rotation, access control, CRUD, search, filters, pagination, bulk actions, sharing, import/export, URL normalization and SSRF blocking.
+66 tests cover auth, token rotation, access control, CRUD, search, filters, pagination, bulk actions, sharing, import/export, URL normalization and SSRF blocking.
 
 ### Install the Chrome extension
 1. Open `chrome://extensions` and turn on **Developer mode**
