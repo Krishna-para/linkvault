@@ -16,6 +16,8 @@ const createSchema = z.object({ name: z.string().trim().min(1).max(100), color: 
 const updateSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   isPublic: z.boolean().optional(),
+  isListed: z.boolean().optional(),
+  description: z.string().trim().max(300).nullable().optional(),
   color: color.optional(),
   emoji: emoji.optional(),
 }).refine((o) => Object.keys(o).length > 0, 'Provide at least one field to update');
@@ -28,6 +30,11 @@ const serialize = (f) => ({
   isPublic: f.is_public,
   slug: f.slug,
   publicUrl: f.is_public && f.slug ? `/c/${f.slug}` : null,
+  isListed: Boolean(f.is_public && f.is_listed),
+  description: f.description || null,
+  viewCount: f.view_count ?? 0,
+  copyCount: f.copy_count ?? 0,
+  copiedFrom: f.copied_from ?? null,
   linkCount: f.link_count ?? 0,
   doneCount: f.done_count ?? 0,
   createdAt: f.created_at,
@@ -57,21 +64,28 @@ router.post('/', validate({ body: createSchema }), asyncHandler(async (req, res)
   }
 }));
 
-// PATCH — rename and/or toggle public sharing. Making a folder public generates a share slug.
+// PATCH — rename, recolour, share publicly, list on Explore. Making a folder public generates a share slug.
 router.patch('/:id', validate({ params: idParam, body: updateSchema }), asyncHandler(async (req, res) => {
   const { rows: found } = await db.query('SELECT * FROM folders WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
   if (!found[0]) throw notFound('Folder not found');
 
-  const name = req.body.name ?? found[0].name;
-  const isPublic = req.body.isPublic ?? found[0].is_public;
-  const folderColor = req.body.color ?? found[0].color;
-  const folderEmoji = req.body.emoji === undefined ? found[0].emoji : req.body.emoji || null;
-  const slug = isPublic ? found[0].slug || nanoid(10) : found[0].slug;
+  const f = found[0];
+  const name = req.body.name ?? f.name;
+  const isPublic = req.body.isPublic ?? f.is_public;
+  // listing on Explore needs a public link; making a folder private also takes it off Explore
+  const isListed = isPublic && (req.body.isListed ?? f.is_listed);
+  const listedAt = isListed ? f.listed_at || new Date() : null;
+  const folderColor = req.body.color ?? f.color;
+  const folderEmoji = req.body.emoji === undefined ? f.emoji : req.body.emoji || null;
+  const description = req.body.description === undefined ? f.description : req.body.description || null;
+  const slug = isPublic ? f.slug || nanoid(10) : f.slug;
 
   try {
     const { rows } = await db.query(
-      'UPDATE folders SET name = $1, is_public = $2, slug = $3, color = $4, emoji = $5 WHERE id = $6 RETURNING *',
-      [name, isPublic, slug, folderColor, folderEmoji, req.params.id],
+      `UPDATE folders SET name = $1, is_public = $2, slug = $3, color = $4, emoji = $5,
+              is_listed = $6, listed_at = $7, description = $8
+       WHERE id = $9 RETURNING *`,
+      [name, isPublic, slug, folderColor, folderEmoji, isListed, listedAt, description, req.params.id],
     );
     res.json(serialize(rows[0]));
   } catch (err) {

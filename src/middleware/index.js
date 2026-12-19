@@ -17,6 +17,18 @@ function requireAuth(req, res, next) {
   }
 }
 
+/** Like requireAuth, but carries on as a guest when there is no (valid) token. */
+function optionalAuth(req, res, next) {
+  const [scheme, token] = (req.headers.authorization || '').split(' ');
+  if (scheme === 'Bearer' && token) {
+    try {
+      const payload = jwt.verify(token, config.jwt.accessSecret);
+      req.user = { id: Number(payload.sub), email: payload.email };
+    } catch { /* treat as a guest */ }
+  }
+  next();
+}
+
 /** Validate req.body / req.query / req.params against Zod schemas. */
 const validate = (schemas) => (req, res, next) => {
   try {
@@ -51,4 +63,4 @@ function errorHandler(err, req, res, next) {
   return res.status(500).json({ error: 'Internal server error' });
 }
 
-module.exports = { requireAuth, validate, notFoundHandler, errorHandler };
+module.exports = { requireAuth, optionalAuth, validate, notFoundHandler, errorHandler };

@@ -33,7 +33,8 @@ app.get('/api/health', asyncHandler(async (req, res) => {
 
 // Public routes
 app.use('/api/auth', require('./routes/auth'));
-app.use('/api/public', require('./routes/public'));
+app.use('/api/public', require('./routes/public').router);
+app.use('/api/collections', requireAuth, require('./routes/collections'));
 
 // Protected routes
 app.use('/api/links', requireAuth, require('./routes/links'));

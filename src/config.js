@@ -69,6 +69,8 @@ module.exports = {
   ai: {
     geminiKey: process.env.GEMINI_API_KEY || '',
     model: process.env.GEMINI_MODEL || 'gemini-flash-latest',
+    // used when the main model is busy; set it empty to turn the fallback off
+    fallbackModel: process.env.GEMINI_FALLBACK_MODEL ?? 'gemini-flash-lite-latest',
     requestsPerHour: Number(process.env.AI_REQUESTS_PER_HOUR || 60),
   },
   corsOrigin: process.env.CORS_ORIGIN || '*',

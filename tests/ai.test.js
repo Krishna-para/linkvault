@@ -18,12 +18,13 @@ const config = require('../src/config');
 let auth;
 const realFetch = global.fetch;
 /** Make the next Gemini call answer with this JSON (or this HTTP status). */
+const reply = (answer, status = 200) => ({
+  ok: status < 400,
+  status,
+  json: async () => (status < 400 ? { candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] } : { error: { message: 'x' } }),
+});
 function gemini(answer, status = 200) {
-  global.fetch = jest.fn(async () => ({
-    ok: status < 400,
-    status,
-    json: async () => (status < 400 ? { candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] } : { error: { message: 'x' } }),
-  }));
+  global.fetch = jest.fn(async () => reply(answer, status));
 }
 
 beforeAll(async () => { await migrate(); });
@@ -46,10 +47,16 @@ test('AI is off without a key, and says how to turn it on', async () => {
 
 test('suggest returns a summary, clean tags and one of your folders', async () => {
   const { body: folder } = await request(app).post('/api/folders').set(auth).send({ name: 'DSA' });
-  gemini({ summary: '  Teaches binary search on answer with 5 problems. ', tags: ['#Binary Search', 'dsa', 'DSA', 'x'.repeat(60)], folder: 'DSA' });
+  gemini({
+    summary: '  Teaches binary search on answer with 5 problems. ', tags: ['#Binary Search', 'dsa', 'DSA', 'x'.repeat(60)],
+    note: 'Try problems 4 and 5 yourself first.', folder: 'DSA',
+  });
   const res = await request(app).post('/api/ai/suggest').set(auth).send({ url: 'https://youtube.com/watch?v=abc' });
   expect(res.status).toBe(200);
-  expect(res.body).toEqual({ summary: 'Teaches binary search on answer with 5 problems.', tags: ['binary-search', 'dsa', 'x'.repeat(30)], folderId: folder.id });
+  expect(res.body).toEqual({
+    summary: 'Teaches binary search on answer with 5 problems.', tags: ['binary-search', 'dsa', 'x'.repeat(30)],
+    note: 'Try problems 4 and 5 yourself first.', folderId: folder.id,
+  });
 
   // the folder can only be one of the user's folders (the schema enum), page text is sent as data
   const sent = JSON.parse(global.fetch.mock.calls[0][1].body);
@@ -60,7 +67,7 @@ test('suggest returns a summary, clean tags and one of your folders', async () =
 
 test('summarize stores the summary on the link', async () => {
   const { body: link } = await request(app).post('/api/links').set(auth).send({ url: 'https://leetcode.com/problems/two-sum/' });
-  gemini({ summary: 'Find two numbers that add up to a target. Arrays, hash map.', tags: ['arrays'], folder: '(none)' });
+  gemini({ summary: 'Find two numbers that add up to a target. Arrays, hash map.', tags: ['arrays'], note: 'x', folder: '(none)' });
   const res = await request(app).post(`/api/ai/links/${link.id}/summarize`).set(auth);
   expect(res.body.link.summary).toBe('Find two numbers that add up to a target. Arrays, hash map.');
   expect(res.body.suggestedTags).toEqual(['arrays']);
@@ -82,6 +89,23 @@ test('inbox sort maps each link to a folder without moving anything', async () =
   const res = await request(app).post('/api/ai/inbox/sort').set(auth);
   expect(res.body.suggestions).toEqual([{ id: b.id, folderId: null }, { id: a.id, folderId: dsa.id }]);
   expect((await request(app).get(`/api/links/${a.id}`).set(auth)).body.inbox).toBe(true);
+});
+
+test('a busy model (503) is retried, then the lighter fallback model is used', async () => {
+  global.fetch = jest.fn()
+    .mockResolvedValueOnce(reply(null, 503))
+    .mockResolvedValueOnce(reply(null, 503))
+    .mockResolvedValueOnce(reply({ summary: 'ok', tags: [], note: '', folder: '(none)' }));
+  const res = await request(app).post('/api/ai/suggest').set(auth).send({ url: 'https://a.com' });
+  expect(res.status).toBe(200);
+  expect(global.fetch).toHaveBeenCalledTimes(3);
+  expect(global.fetch.mock.calls[0][0]).toContain(config.ai.model);
+  expect(global.fetch.mock.calls[2][0]).toContain(config.ai.fallbackModel);
+
+  gemini(null, 503);
+  const busy = await request(app).post('/api/ai/suggest').set(auth).send({ url: 'https://a.com' });
+  expect(busy.status).toBe(503);
+  expect(busy.body.error).toMatch(/busy/);
 });
 
 test('friendly errors for quota and bad model', async () => {

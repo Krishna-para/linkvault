@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence } from 'motion/react';
-import { AlarmClock, Sparkles, Copy, ExternalLink, Globe, Hash, Inbox, Lock, MoreHorizontal, Pencil, Plus, SearchX, Trash2, X } from 'lucide-react';
+import { AlarmClock, Sparkles, Share2, Globe, Hash, Inbox, MoreHorizontal, Pencil, Plus, SearchX, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -29,10 +29,11 @@ import TodayHome from '../components/today/TodayHome';
 import ProgressView from '../components/today/ProgressView';
 import RemindDialog from '../components/today/RemindDialog';
 import InboxSortDialog from '../components/ai/InboxSortDialog';
+import ShareFolderDialog from '../components/share/ShareFolderDialog';
 import { useAiEnabled } from '../lib/ai';
 import { formatRemind, timeZone } from '../lib/remind';
 import BottomSheet, { SheetButton } from '../components/mobile/BottomSheet';
-import { folderColor, plural, safeUrl } from '../lib/utils';
+import { folderColor, plural } from '../lib/utils';
 
 const PAGE_SIZE = 24;
 const EMPTY_STATS = { total: 0, favorites: 0, archived: 0, broken: 0, addedThisWeek: 0, todo: 0, doing: 0, done: 0, doneThisWeek: 0, inbox: 0, reminders: 0, kinds: {}, mostOpened: [] };
@@ -116,6 +117,7 @@ export default function Dashboard() {
   const [progressData, setProgressData] = useState(null);
   const [remindLink, setRemindLink] = useState(null);
   const [sortInboxOpen, setSortInboxOpen] = useState(false);
+  const [shareFolderId, setShareFolderId] = useState(null);
   const aiEnabled = useAiEnabled();
   const [folders, setFolders] = useState([]);
   const [tags, setTags] = useState([]);
@@ -141,9 +143,11 @@ export default function Dashboard() {
   const [params, setParams] = useSearchParams();
   useEffect(() => {
     const action = params.get('action');
-    if (!action) return;
+    if (!action && !params.get('folder')) return;
     if (action === 'add') setAddOpen(true);
     if (action === 'search') setPaletteOpen(true);
+    const folderParam = Number(params.get('folder'));
+    if (folderParam) setFilterState({ view: 'folder', folderId: folderParam, tag: null });
     setParams({}, { replace: true });
   }, [params, setParams]);
 
@@ -199,6 +203,7 @@ export default function Dashboard() {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [view, reload]);
 
+  const shareFolder = folders.find((f) => f.id === shareFolderId) || null;
   const currentFolder = view === 'folder' ? folders.find((f) => f.id === filter.folderId) : null;
   const viewMeta = VIEWS.find((v) => v.id === view);
 
@@ -313,13 +318,14 @@ export default function Dashboard() {
     } catch (err) { toast(err.message, 'error'); throw err; }
   }
 
-  async function toggleShare() {
+  const openShare = () => setShareFolderId(currentFolder.id);
+
+  async function updateShare(patch) {
     try {
-      const updated = await api.patch(`/folders/${currentFolder.id}`, { isPublic: !currentFolder.isPublic });
-      if (updated.isPublic) {
-        navigator.clipboard?.writeText(`${window.location.origin}${updated.publicUrl}`).catch(() => {});
-        toast('Folder is public. Link copied.');
-      } else toast('Folder is private again');
+      await api.patch(`/folders/${shareFolderId}`, patch);
+      if (patch.isPublic === true) toast('Public link is on. Anyone with it can view this folder.');
+      if (patch.isPublic === false) toast('Folder is private again');
+      if (patch.isListed === true) toast('Now shown on Explore');
       await loadSidebar();
     } catch (err) { toast(err.message, 'error'); }
   }
@@ -521,11 +527,11 @@ export default function Dashboard() {
             {currentFolder && <div className="flex items-center gap-2 pt-1">
               {currentFolder.emoji ? <span className="text-[18px] leading-none">{currentFolder.emoji}</span> : <span className="size-3 rounded-[4px]" style={{ background: folderColor(currentFolder.color) }} />}
               <button
-                type="button" onClick={toggleShare}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-semibold ${currentFolder.isPublic ? 'bg-ok/12 text-ok' : 'bg-raised text-ink-soft'}`}
+                type="button" onClick={openShare}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-semibold ${currentFolder.isPublic ? 'bg-ok/12 text-ok' : 'bg-cobalt-soft text-cobalt'}`}
               >
-                {currentFolder.isPublic ? <Globe className="size-3.5" /> : <Lock className="size-3.5" />}
-                {currentFolder.isPublic ? 'Public' : 'Private'}
+                {currentFolder.isPublic ? <Globe className="size-3.5" /> : <Share2 className="size-3.5" />}
+                {currentFolder.isListed ? 'On Explore' : currentFolder.isPublic ? 'Public' : 'Share'}
               </button>
               <button type="button" onClick={() => setFolderSheetOpen(true)} className="ml-auto inline-flex items-center gap-1 rounded-full bg-raised px-3 py-1.5 text-[13px] font-semibold text-ink-soft">
                 <MoreHorizontal className="size-4" /> Options
@@ -596,6 +602,7 @@ export default function Dashboard() {
 
         <LinkActionSheet link={sheetLink} folders={folders} onClose={() => setSheetLink(null)} onAction={handleAction} onMove={moveLink} />
         <RemindDialog link={remindLink} isMobile onClose={() => setRemindLink(null)} onPick={setReminder} />
+        <ShareFolderDialog folder={shareFolder} isMobile onClose={() => setShareFolderId(null)} onUpdate={updateShare} toast={toast} />
         <InboxSortDialog
           open={sortInboxOpen} onClose={() => setSortInboxOpen(false)} links={links} folders={folders} isMobile
           onDone={(n) => { toast(`Moved ${plural(n, 'link')} into folders`); reload(); }} onError={(m) => toast(m, 'error')}
@@ -616,19 +623,9 @@ export default function Dashboard() {
         <BottomSheet open={folderSheetOpen && !!currentFolder} onClose={() => setFolderSheetOpen(false)} label="Folder options">
           {currentFolder && (
             <div className="py-1">
-              <SheetButton icon={currentFolder.isPublic ? Lock : Globe} onClick={() => { setFolderSheetOpen(false); toggleShare(); }}>
-                {currentFolder.isPublic ? 'Make private' : 'Make public and copy link'}
+              <SheetButton icon={Share2} hint={currentFolder.isListed ? 'On Explore' : currentFolder.isPublic ? 'Public' : 'Private'} onClick={() => { setFolderSheetOpen(false); openShare(); }}>
+                Share or put on Explore
               </SheetButton>
-              {currentFolder.isPublic && (
-                <>
-                  <SheetButton icon={Copy} onClick={() => { setFolderSheetOpen(false); navigator.clipboard.writeText(`${window.location.origin}${currentFolder.publicUrl}`); toast('Public link copied'); }}>
-                    Copy public link
-                  </SheetButton>
-                  <SheetButton icon={ExternalLink} onClick={() => { setFolderSheetOpen(false); window.open(currentFolder.publicUrl, '_blank', 'noopener'); }}>
-                    Open public page
-                  </SheetButton>
-                </>
-              )}
               <SheetButton icon={Pencil} onClick={() => { setFolderSheetOpen(false); setFolderDialog({ folder: currentFolder }); }}>Rename or change colour</SheetButton>
               <div className="my-1.5 h-px bg-line" />
               <SheetButton icon={Trash2} danger onClick={() => { setFolderSheetOpen(false); deleteFolder(); }}>Delete folder</SheetButton>
@@ -708,21 +705,10 @@ export default function Dashboard() {
 
                 {currentFolder && (
                   <div className="ml-auto flex flex-wrap items-center gap-2">
-                    <button type="button" onClick={toggleShare} className={`btn btn-sm ${currentFolder.isPublic ? 'bg-ok/12 text-ok hover:bg-ok/20' : 'btn-quiet'}`}>
-                      {currentFolder.isPublic ? <Globe className="size-4" /> : <Lock className="size-4" />}
-                      {currentFolder.isPublic ? 'Public' : 'Private'}
+                    <button type="button" onClick={openShare} className={`btn btn-sm ${currentFolder.isPublic ? 'bg-ok/12 text-ok hover:bg-ok/20' : 'btn-primary'}`}>
+                      {currentFolder.isPublic ? <Globe className="size-4" /> : <Share2 className="size-4" />}
+                      {currentFolder.isListed ? 'On Explore' : currentFolder.isPublic ? 'Public link on' : 'Share'}
                     </button>
-                    {currentFolder.isPublic && (
-                      <>
-                        <a href={safeUrl(`${window.location.origin}${currentFolder.publicUrl}`)} target="_blank" rel="noopener noreferrer" className="btn btn-quiet btn-sm">Open public page</a>
-                        <button
-                          type="button" className="btn btn-quiet btn-sm"
-                          onClick={() => { navigator.clipboard.writeText(`${window.location.origin}${currentFolder.publicUrl}`); toast('Public link copied'); }}
-                        >
-                          <Copy className="size-4" /> Copy link
-                        </button>
-                      </>
-                    )}
                     <button type="button" className="icon-btn size-8" aria-label="Edit folder" title="Edit folder" onClick={() => setFolderDialog({ folder: currentFolder })}>
                       <Pencil className="size-4" />
                     </button>
@@ -787,6 +773,7 @@ export default function Dashboard() {
       <EditLinkDialog link={editing} folders={folders} onClose={() => setEditing(null)} onSaved={reload} />
       <FolderDialog open={!!folderDialog} folder={folderDialog?.folder} onClose={() => setFolderDialog(null)} onSubmit={saveFolder} />
       <RemindDialog link={remindLink} onClose={() => setRemindLink(null)} onPick={setReminder} />
+      <ShareFolderDialog folder={shareFolder} onClose={() => setShareFolderId(null)} onUpdate={updateShare} toast={toast} />
       <InboxSortDialog
           open={sortInboxOpen} onClose={() => setSortInboxOpen(false)} links={links} folders={folders}
           onDone={(n) => { toast(`Moved ${plural(n, 'link')} into folders`); reload(); }} onError={(m) => toast(m, 'error')}

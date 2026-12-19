@@ -146,3 +146,16 @@ CREATE INDEX IF NOT EXISTS idx_links_done_at ON links(user_id, done_at) WHERE do
 -- v6: AI summaries
 -- ============================================================
 ALTER TABLE links ADD COLUMN IF NOT EXISTS summary TEXT;
+
+-- ============================================================
+-- v7: Share and Explore
+-- ============================================================
+ALTER TABLE folders ADD COLUMN IF NOT EXISTS description VARCHAR(300);
+-- public = anyone with the link can view; listed = also shown on the Explore page (opt-in)
+ALTER TABLE folders ADD COLUMN IF NOT EXISTS is_listed BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE folders ADD COLUMN IF NOT EXISTS listed_at TIMESTAMPTZ;
+ALTER TABLE folders ADD COLUMN IF NOT EXISTS view_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE folders ADD COLUMN IF NOT EXISTS copy_count INTEGER NOT NULL DEFAULT 0;
+-- the public collection this folder was copied from (kept for credit, cleared if the original is deleted)
+ALTER TABLE folders ADD COLUMN IF NOT EXISTS copied_from INTEGER REFERENCES folders(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_folders_explore ON folders(listed_at DESC) WHERE is_public AND is_listed;
