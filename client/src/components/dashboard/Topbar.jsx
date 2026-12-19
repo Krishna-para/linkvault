@@ -116,9 +116,6 @@ export default function Topbar({
 
       <ToolsMenu onImport={onImport} onExport={onExport} onCheckLinks={onCheckLinks} />
 
-      <button type="button" onClick={onAdd} className="btn btn-primary hidden py-[11px] lg:inline-flex" title="Add link (N)">
-        <Plus className="size-[18px]" strokeWidth={2.4} /> Add link
-      </button>
     </div>
   );
 }
