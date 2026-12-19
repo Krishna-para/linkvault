@@ -255,12 +255,12 @@ export default function Landing() {
         </section>
 
         {/* Final call to action */}
-        <section className="bg-[#1a2230] text-white dark:bg-[#0f141b]">
+        <section className="hero">
           <div className="mx-auto flex max-w-6xl flex-col items-start gap-6 px-5 py-16 md:flex-row md:items-center md:justify-between">
             <h2 className="max-w-[20ch] text-[32px] leading-tight font-bold tracking-tight">
               Start your catalog with the link you have open right now.
             </h2>
-            <Link to="/signup" className="btn bg-white px-6 py-3 text-[15px] text-[#1a2230] hover:bg-[#e8ebfd]">Create your vault</Link>
+            <Link to="/signup" className="btn btn-warm px-6 py-3 text-[15px]">Create your vault</Link>
           </div>
         </section>
       </main>

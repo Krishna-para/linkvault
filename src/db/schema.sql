@@ -123,3 +123,8 @@ END $$;
 CREATE INDEX IF NOT EXISTS idx_links_user_kind ON links(user_id, kind);
 CREATE INDEX IF NOT EXISTS idx_links_user_progress ON links(user_id, progress);
 CREATE INDEX IF NOT EXISTS idx_links_enrich ON links(enriched_at) WHERE enriched_at IS NULL;
+
+-- ============================================================
+-- v4: folder emoji
+-- ============================================================
+ALTER TABLE folders ADD COLUMN IF NOT EXISTS emoji VARCHAR(16);

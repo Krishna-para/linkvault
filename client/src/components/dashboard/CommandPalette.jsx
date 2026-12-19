@@ -122,7 +122,7 @@ export default function CommandPalette({ open, onClose, folders, tags, onSelectF
                   <Command.Group heading="Folders" className={group}>
                     {folderItems.map((f) => (
                       <Command.Item key={f.id} value={`folder-${f.id}`} onSelect={run(() => onSelectFilter({ view: 'folder', folderId: f.id, tag: null }))} className={item}>
-                        <span className="mx-[5px] size-2.5 rounded-[3px]" style={{ background: folderColor(f.color) }} />
+                        {f.emoji ? <span className="w-[18px] text-center">{f.emoji}</span> : <span className="mx-[5px] size-2.5 rounded-[3px]" style={{ background: folderColor(f.color) }} />}
                         <span className="flex-1">{f.name}</span>
                         <span className="text-[12px] text-ink-faint">{f.linkCount}</span>
                       </Command.Item>

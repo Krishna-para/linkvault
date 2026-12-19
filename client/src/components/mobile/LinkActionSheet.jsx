@@ -3,7 +3,7 @@ import {
   Archive, ArchiveRestore, ChevronLeft, Copy, ExternalLink, FolderInput, Inbox, Pencil, Share2, Star, Trash2,
 } from 'lucide-react';
 import BottomSheet, { SheetButton } from './BottomSheet';
-import { Thumb } from '../ui/SiteIcon';
+import LinkCover from '../ui/LinkCover';
 import { cn, folderColor, hostname, safeUrl } from '../../lib/utils';
 import { PROGRESS } from '../../lib/kinds';
 import LinkFacts from '../ui/LinkFacts';
@@ -24,7 +24,7 @@ export default function LinkActionSheet({ link, folders, onClose, onAction, onMo
       {link && (
         <>
           <div className="flex items-center gap-3.5 border-b border-line px-5 pt-2 pb-4">
-            <Thumb link={link} className="h-14 w-20" />
+            <LinkCover link={link} size="thumb" className="h-16 w-24 shrink-0 rounded-2xl" />
             <div className="min-w-0">
               <p className="line-clamp-2 font-semibold leading-snug">{link.title || link.url}</p>
               <p className="mt-0.5 truncate text-[13px] text-ink-faint">{hostname(link.url)}</p>
@@ -91,7 +91,7 @@ export default function LinkActionSheet({ link, folders, onClose, onAction, onMo
                   key={f.id} type="button" onClick={run(() => onMove(link.id, f.id))}
                   className="flex w-full items-center gap-4 px-5 py-3.5 text-left text-[16px] active:bg-raised"
                 >
-                  <span className="mx-[3px] size-4 shrink-0 rounded-[5px]" style={{ background: folderColor(f.color) }} />
+                  {f.emoji ? <span className="w-[22px] text-center text-[18px]">{f.emoji}</span> : <span className="mx-[3px] size-4 shrink-0 rounded-[5px]" style={{ background: folderColor(f.color) }} />}
                   <span className="flex-1">{f.name}</span>
                   {link.folderId === f.id && <span className="text-sm text-ink-faint">Current</span>}
                 </button>

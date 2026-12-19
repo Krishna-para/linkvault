@@ -13,7 +13,7 @@ export default function FolderPicker({ folders, value, onChange }) {
       </button>
       {folders.map((f) => (
         <button key={f.id} type="button" role="radio" aria-checked={value === f.id} className={chip(value === f.id)} onClick={() => onChange(f.id)}>
-          <span className="size-2 rounded-[3px]" style={{ background: folderColor(f.color) }} />
+          {f.emoji ? <span className="text-[14px] leading-none">{f.emoji}</span> : <span className="size-2 rounded-[3px]" style={{ background: folderColor(f.color) }} />}
           {f.name}
         </button>
       ))}

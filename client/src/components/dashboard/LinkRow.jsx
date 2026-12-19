@@ -1,7 +1,8 @@
 import { motion } from 'motion/react';
 import { Archive, ArchiveRestore, Copy, Pencil, Star, Trash2, TriangleAlert } from 'lucide-react';
 import Highlight from '../ui/Highlight';
-import { Favicon } from './LinkCard';
+import { FolderChip } from './LinkCard';
+import LinkCover from '../ui/LinkCover';
 import LinkFacts from '../ui/LinkFacts';
 import ProgressToggle from '../ui/ProgressToggle';
 import { cn, folderColor, hostname, safeUrl, timeAgo } from '../../lib/utils';
@@ -23,7 +24,7 @@ export default function LinkRow({ link, query, showFolder = true, onAction, onTa
       className="group relative flex items-center gap-3.5 border-b border-line px-4 py-3 last:border-b-0 hover:bg-raised/60"
     >
       <ProgressToggle size="sm" progress={link.progress} onChange={(p) => onAction('progress', link, p)} />
-      <Favicon url={link.url} src={link.favicon} className="size-5" />
+      <LinkCover link={link} size="thumb" className="h-12 w-[76px] shrink-0 rounded-xl" />
       <div className="min-w-0 flex-1">
         <a
           href={safeUrl(link.url)} target="_blank" rel="noopener noreferrer"
@@ -35,12 +36,7 @@ export default function LinkRow({ link, query, showFolder = true, onAction, onTa
         <div className="mt-0.5 flex min-w-0 items-center gap-2.5 text-[13px] text-ink-faint">
           <LinkFacts link={link} compact className="shrink-0" />
           <span className="truncate">{hostname(link.url)}</span>
-          {showFolder && link.folderName && (
-            <span className="hidden shrink-0 items-center gap-1.5 sm:inline-flex">
-              <span className="size-2 rounded-full" style={{ background: folderColor(link.folderColor) }} />
-              {link.folderName}
-            </span>
-          )}
+          {showFolder && <FolderChip name={link.folderName} color={link.folderColor} emoji={link.folderEmoji} className="hidden sm:inline-flex" />}
           {link.tags?.slice(0, 3).map((t) => (
             <button key={t} type="button" onClick={() => onTagClick(t)} className="relative z-10 hidden shrink-0 hover:text-cobalt md:inline">
               #{t}

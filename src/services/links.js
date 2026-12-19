@@ -19,6 +19,7 @@ function serializeLink(row) {
     folderId: row.folder_id,
     folderName: row.folder_name ?? null,
     folderColor: row.folder_color ?? null,
+    folderEmoji: row.folder_emoji ?? null,
     tags: row.tags ?? [],
     kind: row.kind || 'website',
     meta: row.meta || {},
@@ -30,7 +31,7 @@ function serializeLink(row) {
 }
 
 const LINK_SELECT = `
-  SELECT l.*, f.name AS folder_name, f.color AS folder_color,
+  SELECT l.*, f.name AS folder_name, f.color AS folder_color, f.emoji AS folder_emoji,
          COALESCE(array_agg(t.name ORDER BY t.name) FILTER (WHERE t.id IS NOT NULL), '{}') AS tags
   FROM links l
   LEFT JOIN folders f    ON f.id = l.folder_id

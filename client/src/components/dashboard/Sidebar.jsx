@@ -38,7 +38,7 @@ function useDropTarget(onDropLink, folderId) {
   }, over];
 }
 
-function NavItem({ active, onClick, icon: Icon, dot, children, count, alert, onDropLink, dropFolderId }) {
+function NavItem({ active, onClick, icon: Icon, dot, emoji, children, count, alert, onDropLink, dropFolderId }) {
   const [dropProps, over] = useDropTarget(onDropLink, dropFolderId);
   return (
     <button
@@ -51,7 +51,8 @@ function NavItem({ active, onClick, icon: Icon, dot, children, count, alert, onD
       )}
     >
       {Icon && <Icon className={cn('size-[18px] shrink-0', active ? 'text-cobalt' : 'text-ink-faint group-hover:text-ink-soft')} />}
-      {dot && <span className="ml-[5px] size-2.5 shrink-0 rounded-[3px]" style={{ background: dot }} />}
+      {emoji ? <span className="w-[18px] shrink-0 text-center text-[16px] leading-none">{emoji}</span>
+        : dot && <span className="ml-[5px] size-2.5 shrink-0 rounded-[3px]" style={{ background: dot }} />}
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {!!count && (
         <span className={cn('text-[12px] tabular-nums', alert ? 'font-semibold text-danger' : 'text-ink-faint')}>{count}</span>
@@ -97,7 +98,7 @@ function SidebarContent({ stats, folders, tags, filter, onSelect, onCreateFolder
       <nav className="grid gap-0.5" aria-label="Folders">
         {folders.map((f) => (
           <NavItem
-            key={f.id} dot={folderColor(f.color)}
+            key={f.id} dot={folderColor(f.color)} emoji={f.emoji}
             active={filter.view === 'folder' && filter.folderId === f.id}
             count={f.linkCount}
             onClick={() => select({ view: 'folder', folderId: f.id, tag: null })}
