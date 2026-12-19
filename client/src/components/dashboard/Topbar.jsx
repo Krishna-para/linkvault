@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowDownToLine, ArrowUpFromLine, ChevronDown, LayoutGrid, List, MoreHorizontal, Plus, Search, Stethoscope, X,
@@ -7,32 +8,67 @@ import { cn } from '../../lib/utils';
 
 const SORTS = [['', 'Newest first'], ['oldest', 'Oldest first'], ['title', 'Title A–Z'], ['popular', 'Most opened']];
 
+/**
+ * Dropdown menu. The panel is drawn in a portal on top of the whole page (position: fixed),
+ * so nothing — like the number cards overlapping the Home header — can cover it.
+ */
 function Menu({ trigger, children, align = 'right' }) {
   const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState(null);
   const ref = useRef(null);
+  const panelRef = useRef(null);
+
+  const place = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    setPos(align === 'right'
+      ? { top: r.bottom + 8, right: Math.max(8, window.innerWidth - r.right) }
+      : { top: r.bottom + 8, left: Math.max(8, r.left) });
+  };
+
   useEffect(() => {
-    const close = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    if (!open) return undefined;
+    place();
+    const close = (e) => {
+      if (!ref.current?.contains(e.target) && !panelRef.current?.contains(e.target)) setOpen(false);
+    };
     const esc = (e) => e.key === 'Escape' && setOpen(false);
+    const shut = () => setOpen(false);
     document.addEventListener('mousedown', close);
+    document.addEventListener('touchstart', close);
     document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
-  }, []);
+    window.addEventListener('resize', shut);
+    window.addEventListener('scroll', shut, true);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('touchstart', close);
+      document.removeEventListener('keydown', esc);
+      window.removeEventListener('resize', shut);
+      window.removeEventListener('scroll', shut, true);
+    };
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <div className="relative" ref={ref}>
       {trigger({ open, toggle: () => setOpen((o) => !o) })}
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            role="menu"
-            initial={{ opacity: 0, y: -4, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.12 }}
-            className={cn('absolute z-30 mt-2 w-60 rounded-xl border border-line bg-surface p-1.5 shadow-lift', align === 'right' ? 'right-0' : 'left-0')}
-            onClick={() => setOpen(false)}
-          >
-            {children}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {createPortal(
+        <AnimatePresence>
+          {open && pos && (
+            <motion.div
+              ref={panelRef}
+              role="menu"
+              initial={{ opacity: 0, y: -4, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.12 }}
+              style={{ position: 'fixed', ...pos }}
+              className="z-[60] w-64 max-w-[calc(100vw-16px)] rounded-2xl border border-line bg-surface p-1.5 text-ink shadow-lift"
+              onClick={() => setOpen(false)}
+            >
+              {children}
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { FolderPlus, Globe, Hash } from 'lucide-react';
-import { FolderTile } from '../dashboard/HomeView';
+import FolderTile from '../ui/FolderTile';
 
 /** Folders tab: every folder as a big filled tile with its emoji, plus your tags. */
 export default function MobileFolders({ folders, tags, onOpenFolder, onNewFolder, onTag }) {

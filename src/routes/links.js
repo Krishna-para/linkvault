@@ -8,6 +8,7 @@ const { fetchMetadata } = require('../services/metadata');
 const { setLinkTags, addLinkTags } = require('../services/tags');
 const { getLinkById, assertFolderOwned, listLinks } = require('../services/links');
 const { KINDS } = require('../services/linkTypes');
+const { getToday, getProgress, timeZone } = require('../services/today');
 
 const PROGRESS = ['todo', 'doing', 'done'];
 
@@ -25,6 +26,8 @@ const listQuery = z.object({
   status: z.enum(['ok', 'broken', 'unknown', 'blocked']).optional(),
   kind: z.enum(KINDS).optional(),
   progress: z.enum(PROGRESS).optional(),
+  inbox: boolString.optional(),
+  reminder: boolString.optional(),
   sort: z.enum(['newest', 'oldest', 'title', 'popular']).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -38,6 +41,7 @@ const createSchema = z.object({
   tags: z.array(z.string().max(50)).max(20).optional(),
   isFavorite: z.boolean().optional(),
   progress: z.enum(PROGRESS).optional(),
+  inbox: z.boolean().optional(),
 });
 
 const updateSchema = z.object({
@@ -49,11 +53,13 @@ const updateSchema = z.object({
   isFavorite: z.boolean().optional(),
   isArchived: z.boolean().optional(),
   progress: z.enum(PROGRESS).optional(),
+  inbox: z.boolean().optional(),
+  remindAt: z.string().datetime({ offset: true }).nullable().optional(),
 }).refine((obj) => Object.keys(obj).length > 0, 'Provide at least one field to update');
 
 const bulkSchema = z.object({
   ids: z.array(z.number().int().positive()).min(1).max(200),
-  action: z.enum(['delete', 'archive', 'unarchive', 'favorite', 'unfavorite', 'move', 'addTags', 'markTodo', 'markDoing', 'markDone']),
+  action: z.enum(['delete', 'archive', 'unarchive', 'favorite', 'unfavorite', 'move', 'addTags', 'markTodo', 'markDoing', 'markDone', 'keep']),
   folderId: z.number().int().positive().nullable().optional(),
   tags: z.array(z.string().max(50)).max(20).optional(),
 });
@@ -74,7 +80,9 @@ router.get('/stats', asyncHandler(async (req, res) => {
             COUNT(*) FILTER (WHERE NOT is_archived AND progress = 'todo')::int AS todo,
             COUNT(*) FILTER (WHERE NOT is_archived AND progress = 'doing')::int AS doing,
             COUNT(*) FILTER (WHERE NOT is_archived AND progress = 'done')::int AS done,
-            COUNT(*) FILTER (WHERE done_at > NOW() - INTERVAL '7 days')::int AS "doneThisWeek"
+            COUNT(*) FILTER (WHERE done_at > NOW() - INTERVAL '7 days')::int AS "doneThisWeek",
+            COUNT(*) FILTER (WHERE inbox AND NOT is_archived)::int AS inbox,
+            COUNT(*) FILTER (WHERE remind_at IS NOT NULL AND NOT is_archived AND progress <> 'done')::int AS reminders
      FROM links WHERE user_id = $1`,
     [req.user.id],
   );
@@ -92,6 +100,18 @@ router.get('/stats', asyncHandler(async (req, res) => {
     kinds: Object.fromEntries(kinds.rows.map((r) => [r.kind, r.count])),
     mostOpened: top.rows,
   });
+}));
+
+const tzQuery = z.object({ tz: z.string().max(64).optional() });
+
+// GET /api/links/today — what to do next, for the Home page
+router.get('/today', validate({ query: tzQuery }), asyncHandler(async (req, res) => {
+  res.json(await getToday(req.user.id, timeZone(req.validatedQuery.tz)));
+}));
+
+// GET /api/links/progress — streak, weekly goal, activity and per-folder progress
+router.get('/progress', validate({ query: tzQuery }), asyncHandler(async (req, res) => {
+  res.json(await getProgress(req.user.id, timeZone(req.validatedQuery.tz)));
 }));
 
 // GET /api/links/preview?url= — fetch page info without saving (used by the "Add link" dialog)
@@ -137,12 +157,12 @@ router.post('/', validate({ body: createSchema }), asyncHandler(async (req, res)
   const linkId = await db.withTransaction(async (client) => {
     const { rows } = await client.query(
       `INSERT INTO links (user_id, folder_id, url, normalized_url, title, description, favicon, image, notes,
-                          is_favorite, status, last_checked_at, kind, meta, progress, done_at, enriched_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW(),$12,$13,$14,$15,NOW()) RETURNING id`,
+                          is_favorite, status, last_checked_at, kind, meta, progress, done_at, enriched_at, inbox)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW(),$12,$13,$14,$15,NOW(),$16) RETURNING id`,
       [req.user.id, req.body.folderId ?? null, url, normalized, req.body.title || meta.title, meta.description,
         meta.favicon, meta.image, req.body.notes ?? null, req.body.isFavorite ?? false, meta.status,
         meta.kind, JSON.stringify(meta.meta || {}), req.body.progress || 'todo',
-        req.body.progress === 'done' ? new Date() : null],
+        req.body.progress === 'done' ? new Date() : null, Boolean(req.body.inbox) && !req.body.folderId],
     );
     if (req.body.tags) await setLinkTags(client, req.user.id, rows[0].id, req.body.tags);
     return rows[0].id;
@@ -171,10 +191,21 @@ router.patch('/:id', validate({ params: idParam, body: updateSchema }), asyncHan
         sets.push(`${column} = $${params.length}`);
       }
     }
+    if (req.body.inbox !== undefined) {
+      params.push(req.body.inbox);
+      sets.push(`inbox = $${params.length}`);
+    } else if (req.body.folderId) {
+      sets.push('inbox = FALSE'); // filing a link into a folder takes it out of the Inbox
+    }
+    if (req.body.remindAt !== undefined) {
+      params.push(req.body.remindAt);
+      sets.push(`remind_at = $${params.length}::timestamptz`);
+    }
     if (req.body.progress !== undefined) {
       params.push(req.body.progress);
       sets.push(`progress = $${params.length}::varchar`);
       sets.push(`done_at = CASE WHEN $${params.length}::varchar = 'done' THEN COALESCE(done_at, NOW()) ELSE NULL END`);
+      if (req.body.progress === 'done' && req.body.remindAt === undefined) sets.push('remind_at = NULL');
     }
     if (sets.length) {
       params.push(req.params.id, req.user.id);
@@ -237,6 +268,7 @@ router.post('/bulk', validate({ body: bulkSchema }), asyncHandler(async (req, re
       unfavorite: 'UPDATE links SET is_favorite = FALSE, updated_at = NOW() WHERE user_id = $1 AND id = ANY($2::int[])',
       markTodo: "UPDATE links SET progress = 'todo', done_at = NULL, updated_at = NOW() WHERE user_id = $1 AND id = ANY($2::int[])",
       markDoing: "UPDATE links SET progress = 'doing', done_at = NULL, updated_at = NOW() WHERE user_id = $1 AND id = ANY($2::int[])",
+      keep: 'UPDATE links SET inbox = FALSE, updated_at = NOW() WHERE user_id = $1 AND id = ANY($2::int[])',
       markDone: "UPDATE links SET progress = 'done', done_at = COALESCE(done_at, NOW()), updated_at = NOW() WHERE user_id = $1 AND id = ANY($2::int[])",
     };
     if (simple[action]) return (await client.query(simple[action], [uid, ids])).rowCount;
@@ -245,7 +277,7 @@ router.post('/bulk', validate({ body: bulkSchema }), asyncHandler(async (req, re
       if (folderId === undefined) throw badRequest('folderId is required for move');
       await assertFolderOwned(uid, folderId, client);
       return (await client.query(
-        'UPDATE links SET folder_id = $3, updated_at = NOW() WHERE user_id = $1 AND id = ANY($2::int[])',
+        'UPDATE links SET folder_id = $3, inbox = (inbox AND $3::int IS NULL), updated_at = NOW() WHERE user_id = $1 AND id = ANY($2::int[])',
         [uid, ids, folderId],
       )).rowCount;
     }

@@ -62,6 +62,7 @@ export default function SharePage() {
       const link = await api.post('/links', {
         url,
         folderId,
+        inbox: !folderId, // no folder picked: it waits in the Inbox to be sorted
         tags: parseTags(tags),
         notes: notes.trim() || undefined,
         title: pageTitleMissing && sharedTitle ? sharedTitle.slice(0, 300) : undefined,

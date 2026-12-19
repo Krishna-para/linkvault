@@ -31,7 +31,7 @@ const loginSchema = z.object({
 const refreshSchema = z.object({ refreshToken: z.string().min(20) });
 
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
-const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email, createdAt: u.created_at });
+const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email, weeklyGoal: u.weekly_goal ?? 5, createdAt: u.created_at });
 
 /** Issue a short-lived JWT access token + a random refresh token (stored hashed). */
 async function issueTokens(user, client = db) {
@@ -96,6 +96,21 @@ router.post('/logout', validate({ body: refreshSchema }), asyncHandler(async (re
 
 router.get('/me', requireAuth, asyncHandler(async (req, res) => {
   const { rows } = await db.query('SELECT * FROM users WHERE id = $1', [req.user.id]);
+  if (!rows[0]) throw unauthorized();
+  res.json({ user: publicUser(rows[0]) });
+}));
+
+const updateMeSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  weeklyGoal: z.number().int().min(1).max(50).optional(),
+}).refine((o) => Object.keys(o).length > 0, 'Provide at least one field to update');
+
+router.patch('/me', requireAuth, validate({ body: updateMeSchema }), asyncHandler(async (req, res) => {
+  const { rows } = await db.query(
+    `UPDATE users SET name = COALESCE($2, name), weekly_goal = COALESCE($3, weekly_goal)
+     WHERE id = $1 RETURNING *`,
+    [req.user.id, req.body.name ?? null, req.body.weeklyGoal ?? null],
+  );
   if (!rows[0]) throw unauthorized();
   res.json({ user: publicUser(rows[0]) });
 }));

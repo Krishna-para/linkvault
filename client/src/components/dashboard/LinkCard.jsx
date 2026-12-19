@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { Archive, ArchiveRestore, Copy, Pencil, Star, Trash2, TriangleAlert } from 'lucide-react';
+import { Archive, ArchiveRestore, Copy, Pencil, Star, Trash2, TriangleAlert, AlarmClock } from 'lucide-react';
 import Highlight from '../ui/Highlight';
 import SiteIcon from '../ui/SiteIcon';
 import LinkFacts from '../ui/LinkFacts';
@@ -130,6 +130,9 @@ export default function LinkCard({ link, query, showFolder = true, onAction, onT
               <Action label={link.isFavorite ? 'Remove from favorites' : 'Add to favorites'} active={link.isFavorite} onClick={() => onAction('favorite', link)}>
                 <Star className={cn('size-4', link.isFavorite && 'fill-current')} />
               </Action>
+              {link.progress !== 'done' && (
+                <Action label="Remind me later" active={!!link.remindAt} onClick={() => onAction('remind', link)}><AlarmClock className="size-4" /></Action>
+              )}
               <Action label="Copy link" onClick={() => onAction('copy', link)}><Copy className="size-4" /></Action>
               <Action label="Edit" onClick={() => onAction('edit', link)}><Pencil className="size-4" /></Action>
               <Action label={link.isArchived ? 'Move out of archive' : 'Archive'} onClick={() => onAction('archive', link)}>

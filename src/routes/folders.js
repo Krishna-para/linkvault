@@ -29,12 +29,14 @@ const serialize = (f) => ({
   slug: f.slug,
   publicUrl: f.is_public && f.slug ? `/c/${f.slug}` : null,
   linkCount: f.link_count ?? 0,
+  doneCount: f.done_count ?? 0,
   createdAt: f.created_at,
 });
 
 router.get('/', asyncHandler(async (req, res) => {
   const { rows } = await db.query(
-    `SELECT f.*, COUNT(l.id) FILTER (WHERE NOT l.is_archived)::int AS link_count
+    `SELECT f.*, COUNT(l.id) FILTER (WHERE NOT l.is_archived)::int AS link_count,
+            COUNT(l.id) FILTER (WHERE NOT l.is_archived AND l.progress = 'done')::int AS done_count
      FROM folders f LEFT JOIN links l ON l.folder_id = f.id
      WHERE f.user_id = $1 GROUP BY f.id ORDER BY lower(f.name)`,
     [req.user.id],
