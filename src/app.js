@@ -1,0 +1,76 @@
+const fs = require('fs');
+const path = require('path');
+const express = require('express');
+const helmet = require('helmet');
+const cors = require('cors');
+const { rateLimit } = require('express-rate-limit');
+const config = require('./config');
+const db = require('./db');
+const { requireAuth, notFoundHandler, errorHandler } = require('./middleware');
+const { asyncHandler } = require('./utils/errors');
+const { checkLinks } = require('./jobs/linkChecker');
+
+const app = express();
+
+app.set('trust proxy', 1);
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+      'img-src': ["'self'", 'data:', 'https:', 'http:'], // favicons & preview images come from other sites
+    },
+  },
+}));
+app.use(cors({ origin: config.corsOrigin === '*' ? true : config.corsOrigin.split(',') }));
+app.use(express.json({ limit: '100kb' }));
+app.use('/api', rateLimit({ windowMs: 60 * 1000, limit: config.isTest ? 10000 : 300, standardHeaders: 'draft-7', legacyHeaders: false }));
+
+// Health check (used by Docker / Render)
+app.get('/api/health', asyncHandler(async (req, res) => {
+  await db.query('SELECT 1');
+  res.json({ status: 'ok', uptime: Math.round(process.uptime()) });
+}));
+
+// Public routes
+app.use('/api/auth', require('./routes/auth'));
+app.use('/api/public', require('./routes/public'));
+
+// Protected routes
+app.use('/api/links', requireAuth, require('./routes/links'));
+app.use('/api/folders', requireAuth, require('./routes/folders'));
+app.use('/api/tags', requireAuth, require('./routes/tags'));
+app.use('/api/transfer', requireAuth, require('./routes/transfer'));
+
+// Manually trigger a dead-link check for the current user's links
+app.post('/api/link-check', requireAuth, asyncHandler(async (req, res) => {
+  res.json(await checkLinks({ userId: req.user.id, olderThanHours: 0 }));
+}));
+
+app.use('/api', notFoundHandler);
+
+// React frontend (built with `npm run build` into client/dist).
+// Any non-API route returns index.html so React Router can handle it (/, /login, /c/:slug…).
+const clientDir = path.join(__dirname, '..', 'client', 'dist');
+if (fs.existsSync(clientDir)) {
+  app.use(express.static(clientDir, {
+    index: false,
+    setHeaders(res, filePath) {
+      if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+        // Vite puts a content hash in these file names, so they can be cached forever
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      } else {
+        // sw.js, manifest, icons: always check for a new version so app updates reach phones
+        res.setHeader('Cache-Control', 'no-cache');
+      }
+    },
+  }));
+  app.get(/^(?!\/api).*/, (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(path.join(clientDir, 'index.html'));
+  });
+}
+
+app.use(notFoundHandler);
+app.use(errorHandler);
+
+module.exports = app;

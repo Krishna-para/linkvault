@@ -1,0 +1,114 @@
+@import "tailwindcss";
+@import "@fontsource-variable/bricolage-grotesque";
+@import "@fontsource-variable/instrument-sans";
+
+/* Dark mode is switched with the .dark class on <html> (see ThemeContext) */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+  LinkVault design tokens — "a card catalog for the internet"
+  paper  #F3F5F8  cool catalog paper (page background)
+  ink    #1A2230  text and dark surfaces
+  cobalt #3346E6  actions
+  mark   #FFE45C  highlighter — only for search matches
+*/
+:root {
+  --canvas: #f3f5f8;
+  --surface: #ffffff;
+  --raised: #eef1f5;
+  --line: #dfe4ea;
+  --line-strong: #c9d0d9;
+  --ink: #1a2230;
+  --ink-soft: #4a5566;
+  --ink-faint: #7b8696;
+  --cobalt: #3346e6;
+  --cobalt-hover: #2536c9;
+  --cobalt-soft: #e8ebfd;
+  --mark: #ffe45c;
+  --danger: #d6344d;
+  --ok: #18875f;
+  --shadow-card: 0 1px 0 rgb(26 34 48 / 6%), 0 1px 2px rgb(26 34 48 / 4%);
+  --shadow-lift: 0 10px 30px -12px rgb(26 34 48 / 25%);
+  color-scheme: light;
+}
+
+.dark {
+  --canvas: #141a23;
+  --surface: #1c2430;
+  --raised: #242e3b;
+  --line: #2b3644;
+  --line-strong: #3a4757;
+  --ink: #e7ebf1;
+  --ink-soft: #b2bccb;
+  --ink-faint: #7f8a9b;
+  --cobalt: #6f7dff;
+  --cobalt-hover: #8a95ff;
+  --cobalt-soft: #232c52;
+  --mark: #e5c832;
+  --danger: #ff6b81;
+  --ok: #3ccf95;
+  --shadow-card: 0 1px 0 rgb(0 0 0 / 25%);
+  --shadow-lift: 0 14px 36px -12px rgb(0 0 0 / 60%);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-display: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-faint: var(--ink-faint);
+  --color-cobalt: var(--cobalt);
+  --color-cobalt-hover: var(--cobalt-hover);
+  --color-cobalt-soft: var(--cobalt-soft);
+  --color-mark: var(--mark);
+  --color-danger: var(--danger);
+  --color-ok: var(--ok);
+  --shadow-card: var(--shadow-card);
+  --shadow-lift: var(--shadow-lift);
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    @apply bg-canvas font-sans text-[15px] text-ink antialiased;
+    font-feature-settings: "ss01";
+  }
+  h1, h2, h3 { @apply font-display text-balance; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-cobalt; }
+  ::selection { background: var(--mark); color: #1a2230; }
+  mark { @apply rounded-[3px] bg-mark px-0.5 text-[#1a2230]; }
+}
+
+@layer components {
+  .input {
+    @apply w-full rounded-lg border border-line bg-surface px-3.5 py-2.5 text-[15px] text-ink outline-none
+      placeholder:text-ink-faint transition-[border-color,box-shadow] duration-150
+      focus:border-cobalt focus:ring-4 focus:ring-cobalt/15;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold whitespace-nowrap
+      transition-colors duration-150 select-none disabled:cursor-not-allowed disabled:opacity-55;
+  }
+  .btn-primary { @apply bg-cobalt text-white hover:bg-cobalt-hover; }
+  .btn-quiet { @apply border border-line bg-surface text-ink hover:border-line-strong hover:bg-raised; }
+  .btn-ghost { @apply text-ink-soft hover:bg-raised hover:text-ink; }
+  .btn-danger { @apply bg-danger text-white hover:opacity-90; }
+  .btn-sm { @apply px-2.5 py-1.5 text-[13px]; }
+  .icon-btn {
+    @apply inline-grid size-9 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-raised hover:text-ink;
+  }
+  .kbd {
+    @apply rounded border border-line bg-raised px-1.5 py-0.5 font-sans text-[11px] font-medium text-ink-faint;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

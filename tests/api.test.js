@@ -1,0 +1,264 @@
+// Integration tests: real Express app + real PostgreSQL (linkvault_test database).
+// Metadata fetching is mocked so tests don't depend on the internet.
+jest.mock('../src/services/metadata', () => ({
+  fetchMetadata: jest.fn(async (url) => ({
+    title: `Title of ${new URL(url).hostname}`,
+    description: 'Mock description about javascript frameworks',
+    favicon: `${new URL(url).origin}/favicon.ico`,
+    image: null,
+    status: 'ok',
+  })),
+}));
+
+const request = require('supertest');
+const app = require('../src/app');
+const db = require('../src/db');
+const migrate = require('../src/db/migrate');
+
+let tokens;
+let auth;
+
+async function register(email = 'asha@example.com') {
+  const res = await request(app).post('/api/auth/register').send({ name: 'Asha', email, password: 'supersecret1' });
+  return res.body;
+}
+
+beforeAll(async () => {
+  await migrate();
+});
+
+beforeEach(async () => {
+  await db.query('TRUNCATE users, refresh_tokens, folders, links, tags, link_tags RESTART IDENTITY CASCADE');
+  tokens = await register();
+  auth = { Authorization: `Bearer ${tokens.accessToken}` };
+});
+
+afterAll(async () => {
+  await db.pool.end();
+});
+
+describe('auth', () => {
+  test('register returns tokens and hides the password hash', () => {
+    expect(tokens.accessToken).toBeDefined();
+    expect(tokens.refreshToken).toBeDefined();
+    expect(tokens.user).toEqual(expect.objectContaining({ email: 'asha@example.com', name: 'Asha' }));
+    expect(tokens.user.password_hash).toBeUndefined();
+  });
+
+  test('rejects duplicate email and weak password', async () => {
+    const dup = await request(app).post('/api/auth/register').send({ name: 'A', email: 'ASHA@example.com', password: 'supersecret1' });
+    expect(dup.status).toBe(409);
+    const weak = await request(app).post('/api/auth/register').send({ name: 'B', email: 'b@example.com', password: 'short' });
+    expect(weak.status).toBe(400);
+    expect(weak.body.details[0].path).toBe('password');
+  });
+
+  test('login works with correct password only', async () => {
+    const bad = await request(app).post('/api/auth/login').send({ email: 'asha@example.com', password: 'wrongpassword' });
+    expect(bad.status).toBe(401);
+    const ok = await request(app).post('/api/auth/login').send({ email: 'asha@example.com', password: 'supersecret1' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.accessToken).toBeDefined();
+  });
+
+  test('refresh token rotates and the old one cannot be reused', async () => {
+    const first = await request(app).post('/api/auth/refresh').send({ refreshToken: tokens.refreshToken });
+    expect(first.status).toBe(200);
+    expect(first.body.refreshToken).not.toBe(tokens.refreshToken);
+    const reuse = await request(app).post('/api/auth/refresh').send({ refreshToken: tokens.refreshToken });
+    expect(reuse.status).toBe(401);
+  });
+
+  test('protected routes require a valid token', async () => {
+    expect((await request(app).get('/api/links')).status).toBe(401);
+    expect((await request(app).get('/api/links').set('Authorization', 'Bearer nope')).status).toBe(401);
+    expect((await request(app).get('/api/auth/me').set(auth)).body.user.email).toBe('asha@example.com');
+  });
+});
+
+describe('links', () => {
+  test('creates a link with fetched metadata and tags', async () => {
+    const res = await request(app).post('/api/links').set(auth)
+      .send({ url: 'expressjs.com/en/guide?utm_source=twitter', tags: ['Node JS', 'backend'], notes: 'read later' });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      url: 'https://expressjs.com/en/guide?utm_source=twitter',
+      title: 'Title of expressjs.com',
+      status: 'ok',
+      notes: 'read later',
+      tags: ['backend', 'node-js'],
+    });
+  });
+
+  test('detects duplicates after normalization', async () => {
+    const first = await request(app).post('/api/links').set(auth).send({ url: 'https://www.example.com/a/' });
+    const dup = await request(app).post('/api/links').set(auth).send({ url: 'https://example.com/a?utm_medium=x' });
+    expect(dup.status).toBe(409);
+    expect(dup.body.details.existingId).toBe(first.body.id);
+  });
+
+  test('rejects invalid URLs', async () => {
+    const res = await request(app).post('/api/links').set(auth).send({ url: 'javascript:alert(1)' });
+    expect(res.status).toBe(400);
+  });
+
+  test('users cannot see or modify each other\'s links', async () => {
+    const link = (await request(app).post('/api/links').set(auth).send({ url: 'https://private.com' })).body;
+    const other = await register('ravi@example.com');
+    const otherAuth = { Authorization: `Bearer ${other.accessToken}` };
+
+    expect((await request(app).get(`/api/links/${link.id}`).set(otherAuth)).status).toBe(404);
+    expect((await request(app).patch(`/api/links/${link.id}`).set(otherAuth).send({ title: 'hacked' })).status).toBe(404);
+    expect((await request(app).delete(`/api/links/${link.id}`).set(otherAuth)).status).toBe(404);
+    expect((await request(app).get('/api/links').set(otherAuth)).body.pagination.total).toBe(0);
+  });
+
+  test('update, favorite, archive and delete', async () => {
+    const { body: link } = await request(app).post('/api/links').set(auth).send({ url: 'https://a.com' });
+
+    const upd = await request(app).patch(`/api/links/${link.id}`).set(auth)
+      .send({ title: 'New title', isFavorite: true, tags: ['one'] });
+    expect(upd.body).toMatchObject({ title: 'New title', isFavorite: true, tags: ['one'] });
+
+    await request(app).patch(`/api/links/${link.id}`).set(auth).send({ isArchived: true });
+    expect((await request(app).get('/api/links').set(auth)).body.data).toHaveLength(0);
+    expect((await request(app).get('/api/links?archived=true').set(auth)).body.data).toHaveLength(1);
+
+    expect((await request(app).delete(`/api/links/${link.id}`).set(auth)).status).toBe(204);
+    expect((await request(app).get(`/api/links/${link.id}`).set(auth)).status).toBe(404);
+  });
+
+  test('search, tag filter, folder filter and pagination', async () => {
+    const { body: folder } = await request(app).post('/api/folders').set(auth).send({ name: 'Reading' });
+    await request(app).post('/api/links').set(auth).send({ url: 'https://postgres.org', title: 'PostgreSQL indexing guide', tags: ['db'], folderId: folder.id });
+    await request(app).post('/api/links').set(auth).send({ url: 'https://react.dev', title: 'React docs', tags: ['frontend'] });
+    await request(app).post('/api/links').set(auth).send({ url: 'https://vuejs.org', title: 'Vue docs', tags: ['frontend'] });
+
+    const search = await request(app).get('/api/links?search=indexing').set(auth);
+    expect(search.body.data.map((l) => l.title)).toEqual(['PostgreSQL indexing guide']);
+
+    const byTag = await request(app).get('/api/links?tag=frontend').set(auth);
+    expect(byTag.body.pagination.total).toBe(2);
+
+    const byFolder = await request(app).get(`/api/links?folderId=${folder.id}`).set(auth);
+    expect(byFolder.body.data[0].folderName).toBe('Reading');
+
+    const unfiled = await request(app).get('/api/links?folderId=none').set(auth);
+    expect(unfiled.body.pagination.total).toBe(2);
+
+    const page = await request(app).get('/api/links?limit=2&page=2&sort=title').set(auth);
+    expect(page.body.pagination).toMatchObject({ page: 2, totalPages: 2, total: 3 });
+    expect(page.body.data[0].title).toBe('Vue docs');
+  });
+
+  test('bulk actions', async () => {
+    const ids = [];
+    for (const u of ['https://1.com', 'https://2.com', 'https://3.com']) {
+      ids.push((await request(app).post('/api/links').set(auth).send({ url: u })).body.id);
+    }
+    const tagRes = await request(app).post('/api/links/bulk').set(auth).send({ ids, action: 'addTags', tags: ['batch'] });
+    expect(tagRes.body.affected).toBe(3);
+    const fav = await request(app).post('/api/links/bulk').set(auth).send({ ids: ids.slice(0, 2), action: 'favorite' });
+    expect(fav.body.affected).toBe(2);
+    expect((await request(app).get('/api/links?favorite=true&tag=batch').set(auth)).body.pagination.total).toBe(2);
+    await request(app).post('/api/links/bulk').set(auth).send({ ids, action: 'delete' });
+    expect((await request(app).get('/api/links').set(auth)).body.pagination.total).toBe(0);
+  });
+
+  test('click tracking and stats', async () => {
+    const { body: link } = await request(app).post('/api/links').set(auth).send({ url: 'https://popular.com' });
+    await request(app).post(`/api/links/${link.id}/click`).set(auth);
+    await request(app).post(`/api/links/${link.id}/click`).set(auth);
+    const stats = await request(app).get('/api/links/stats').set(auth);
+    expect(stats.body).toMatchObject({ total: 1, addedThisWeek: 1 });
+    expect(stats.body.mostOpened[0]).toMatchObject({ id: link.id, clickCount: 2 });
+  });
+});
+
+describe('folders, tags and public sharing', () => {
+  test('deleting a folder keeps its links as unfiled', async () => {
+    const { body: folder } = await request(app).post('/api/folders').set(auth).send({ name: 'Temp' });
+    const { body: link } = await request(app).post('/api/links').set(auth).send({ url: 'https://keep.com', folderId: folder.id });
+    await request(app).delete(`/api/folders/${folder.id}`).set(auth);
+    const after = await request(app).get(`/api/links/${link.id}`).set(auth);
+    expect(after.body.folderId).toBeNull();
+  });
+
+  test('cannot put a link into someone else\'s folder', async () => {
+    const other = await register('ravi@example.com');
+    const { body: theirFolder } = await request(app).post('/api/folders')
+      .set({ Authorization: `Bearer ${other.accessToken}` }).send({ name: 'Theirs' });
+    const res = await request(app).post('/api/links').set(auth).send({ url: 'https://x.com', folderId: theirFolder.id });
+    expect(res.status).toBe(400);
+  });
+
+  test('public collection is viewable without login and hides private data', async () => {
+    const { body: folder } = await request(app).post('/api/folders').set(auth).send({ name: 'Best of JS' });
+    await request(app).post('/api/links').set(auth).send({ url: 'https://js.org', folderId: folder.id, notes: 'secret note' });
+
+    const shared = await request(app).patch(`/api/folders/${folder.id}`).set(auth).send({ isPublic: true });
+    expect(shared.body.publicUrl).toMatch(/^\/c\/[\w-]{10}$/);
+
+    const pub = await request(app).get(`/api/public/collections/${shared.body.slug}`);
+    expect(pub.status).toBe(200);
+    expect(pub.body).toMatchObject({ name: 'Best of JS', owner: 'Asha' });
+    expect(pub.body.links).toHaveLength(1);
+    expect(pub.body.links[0].notes).toBeUndefined();
+
+    await request(app).patch(`/api/folders/${folder.id}`).set(auth).send({ isPublic: false });
+    expect((await request(app).get(`/api/public/collections/${shared.body.slug}`)).status).toBe(404);
+  });
+
+  test('tags list with counts, rename and delete', async () => {
+    await request(app).post('/api/links').set(auth).send({ url: 'https://a.com', tags: ['js', 'web'] });
+    await request(app).post('/api/links').set(auth).send({ url: 'https://b.com', tags: ['js'] });
+    const { body: tags } = await request(app).get('/api/tags').set(auth);
+    expect(tags[0]).toMatchObject({ name: 'js', linkCount: 2 });
+
+    const renamed = await request(app).patch(`/api/tags/${tags[0].id}`).set(auth).send({ name: 'JavaScript' });
+    expect(renamed.body.name).toBe('javascript');
+    await request(app).delete(`/api/tags/${tags[0].id}`).set(auth);
+    expect((await request(app).get('/api/links?tag=javascript').set(auth)).body.pagination.total).toBe(0);
+  });
+});
+
+describe('import / export', () => {
+  const bookmarks = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<DL><p>
+  <DT><H3>Learning</H3>
+  <DL><p>
+    <DT><A HREF="https://developer.mozilla.org/" ADD_DATE="1700000000">MDN</A>
+    <DT><A HREF="https://www.developer.mozilla.org">MDN duplicate</A>
+  </DL><p>
+  <DT><A HREF="https://news.ycombinator.com/">Hacker News</A>
+</DL><p>`;
+
+  test('imports browser bookmarks with folders and skips duplicates', async () => {
+    const res = await request(app).post('/api/transfer/import').set(auth)
+      .attach('file', Buffer.from(bookmarks), 'bookmarks.html');
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({ found: 3, imported: 2, skipped: 1, foldersCreated: 1 });
+
+    const { body: folders } = await request(app).get('/api/folders').set(auth);
+    expect(folders[0]).toMatchObject({ name: 'Learning', linkCount: 1 });
+  });
+
+  test('exports JSON, CSV and HTML', async () => {
+    await request(app).post('/api/links').set(auth).send({ url: 'https://a.com', title: '=HYPERLINK("evil")', tags: ['x'] });
+
+    const json = await request(app).get('/api/transfer/export?format=json').set(auth);
+    expect(json.body.count).toBe(1);
+
+    const csv = await request(app).get('/api/transfer/export?format=csv').set(auth);
+    expect(csv.headers['content-type']).toMatch(/text\/csv/);
+    expect(csv.text).toContain(`"'=HYPERLINK(""evil"")"`); // formula injection neutralized
+
+    const html = await request(app).get('/api/transfer/export?format=html').set(auth);
+    expect(html.text).toContain('NETSCAPE-Bookmark-file-1');
+  });
+});
+
+test('health check', async () => {
+  const res = await request(app).get('/api/health');
+  expect(res.body.status).toBe('ok');
+});

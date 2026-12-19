@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    body { width: 320px; margin: 0; font: 13px system-ui, sans-serif; color: #111827; }
+    header { background: #111827; color: #fff; padding: 10px 14px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+    header button { background: none; border: 0; color: #9ca3af; cursor: pointer; font-size: 12px; }
+    main { padding: 14px; display: grid; gap: 8px; }
+    input, select { font: inherit; padding: 8px 10px; border: 1px solid #e5e7eb; border-radius: 7px; width: 100%; box-sizing: border-box; }
+    button.primary { background: #6366f1; color: #fff; border: 0; border-radius: 7px; padding: 9px; font: inherit; font-weight: 600; cursor: pointer; }
+    button.primary:disabled { opacity: .6; }
+    .page { background: #f3f4f6; border-radius: 7px; padding: 8px 10px; }
+    .page b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .page span { color: #6b7280; font-size: 11px; word-break: break-all; }
+    .msg { min-height: 16px; font-size: 12px; }
+    .ok { color: #059669; } .err { color: #dc2626; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>⛓ LinkVault <button id="logout" class="hidden">Log out</button></header>
+
+  <main id="login-view" class="hidden">
+    <input id="server" placeholder="Server URL" value="http://localhost:4000" />
+    <input id="email" type="email" placeholder="Email" />
+    <input id="password" type="password" placeholder="Password" />
+    <button class="primary" id="login-btn">Log in</button>
+    <div class="msg err" id="login-msg"></div>
+  </main>
+
+  <main id="save-view" class="hidden">
+    <div class="page"><b id="page-title"></b><span id="page-url"></span></div>
+    <select id="folder"><option value="">No folder</option></select>
+    <input id="tags" placeholder="tags, comma separated" />
+    <input id="notes" placeholder="note (optional)" />
+    <button class="primary" id="save-btn">Save page</button>
+    <div class="msg" id="save-msg"></div>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>

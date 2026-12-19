@@ -1,0 +1,106 @@
+-- LinkVault schema (PostgreSQL)
+
+CREATE TABLE IF NOT EXISTS users (
+  id            SERIAL PRIMARY KEY,
+  name          VARCHAR(100) NOT NULL,
+  email         VARCHAR(255) NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+  id          SERIAL PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash  TEXT NOT NULL UNIQUE,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS folders (
+  id          SERIAL PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name        VARCHAR(100) NOT NULL,
+  is_public   BOOLEAN NOT NULL DEFAULT FALSE,
+  slug        VARCHAR(32) UNIQUE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (user_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS links (
+  id              SERIAL PRIMARY KEY,
+  user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  folder_id       INTEGER REFERENCES folders(id) ON DELETE SET NULL,
+  url             TEXT NOT NULL,
+  normalized_url  TEXT NOT NULL,
+  title           TEXT,
+  description     TEXT,
+  favicon         TEXT,
+  image           TEXT,
+  notes           TEXT,
+  is_favorite     BOOLEAN NOT NULL DEFAULT FALSE,
+  is_archived     BOOLEAN NOT NULL DEFAULT FALSE,
+  status          VARCHAR(20) NOT NULL DEFAULT 'unknown', -- unknown | ok | broken
+  last_checked_at TIMESTAMPTZ,
+  click_count     INTEGER NOT NULL DEFAULT 0,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  search_vector   TSVECTOR GENERATED ALWAYS AS (
+    setweight(to_tsvector('english', coalesce(title, '')), 'A') ||
+    setweight(to_tsvector('english', coalesce(description, '')), 'B') ||
+    setweight(to_tsvector('english', coalesce(notes, '')), 'C') ||
+    setweight(to_tsvector('simple', coalesce(url, '')), 'D')
+  ) STORED,
+  UNIQUE (user_id, normalized_url)
+);
+
+CREATE INDEX IF NOT EXISTS idx_links_user       ON links(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_links_folder     ON links(folder_id);
+CREATE INDEX IF NOT EXISTS idx_links_search     ON links USING GIN (search_vector);
+
+CREATE TABLE IF NOT EXISTS tags (
+  id       SERIAL PRIMARY KEY,
+  user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name     VARCHAR(50) NOT NULL,
+  UNIQUE (user_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS link_tags (
+  link_id  INTEGER NOT NULL REFERENCES links(id) ON DELETE CASCADE,
+  tag_id   INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+  PRIMARY KEY (link_id, tag_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_link_tags_tag ON link_tags(tag_id);
+
+-- ============================================================
+-- v2: verification, phone login, roles, folder colors
+-- Written with IF NOT EXISTS so it upgrades existing databases safely.
+-- ============================================================
+ALTER TABLE users ALTER COLUMN email DROP NOT NULL;
+ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(20) UNIQUE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_verified_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'user';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+
+DO $$ BEGIN
+  ALTER TABLE users ADD CONSTRAINT users_email_or_phone CHECK (email IS NOT NULL OR phone IS NOT NULL);
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+-- One-time codes (email verification, password reset, phone login)
+CREATE TABLE IF NOT EXISTS otp_codes (
+  id           SERIAL PRIMARY KEY,
+  destination  VARCHAR(255) NOT NULL,          -- email address or E.164 phone number
+  purpose      VARCHAR(30)  NOT NULL,          -- verify_email | reset_password | phone_login
+  code_hash    TEXT NOT NULL,
+  attempts     INTEGER NOT NULL DEFAULT 0,
+  expires_at   TIMESTAMPTZ NOT NULL,
+  consumed_at  TIMESTAMPTZ,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_otp_lookup ON otp_codes(destination, purpose, created_at DESC);
+
+ALTER TABLE folders ADD COLUMN IF NOT EXISTS color VARCHAR(20) NOT NULL DEFAULT 'indigo';
