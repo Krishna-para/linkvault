@@ -1,5 +1,6 @@
 const cheerio = require('cheerio');
 const { safeFetch } = require('./safeFetch');
+const { analysePage, detectFromUrl, fetchExtras } = require('./linkTypes');
 
 function absolute(value, base) {
   if (!value) return null;
@@ -51,26 +52,49 @@ function classifyStatus(httpStatus) {
 }
 
 /**
- * Fetch a page and extract metadata. Never throws: if the fetch fails,
- * returns a fallback (hostname as title) and status "broken"/"unknown".
+ * Fetch a page and extract metadata, plus its smart type (YouTube, LeetCode, GitHub…)
+ * and type facts. Never throws: if the fetch fails, returns a fallback (hostname as title)
+ * with the type guessed from the URL alone.
+ * @returns {{ title, description, image, favicon, status, kind, meta }}
  */
 async function fetchMetadata(url) {
+  const guess = detectFromUrl(url);
   const fallback = {
     title: new URL(url).hostname,
     description: null,
-    image: null,
+    image: guess.kind === 'youtube' && guess.meta.videoId ? `https://i.ytimg.com/vi/${guess.meta.videoId}/hqdefault.jpg` : null,
     favicon: absolute('/favicon.ico', url),
+    kind: guess.kind,
+    meta: guess.meta,
   };
 
+  let result;
   try {
-    const res = await safeFetch(url);
+    const isPdf = guess.kind === 'pdf';
+    // YouTube pages are large; the facts we need can sit past the first 2 MB
+    const res = await safeFetch(url, isPdf ? { method: 'HEAD', readBody: false } : { maxBytes: guess.kind === 'youtube' ? 4 * 1024 * 1024 : undefined });
     const status = classifyStatus(res.status);
-    if (res.status >= 400 || !res.contentType.includes('html')) return { ...fallback, status };
-    const parsed = parseMetadata(res.body, res.finalUrl);
-    return { ...fallback, ...Object.fromEntries(Object.entries(parsed).filter(([, v]) => v)), status };
+    const readable = res.status < 400 && res.contentType.includes('html');
+    const page = analysePage({ url, html: readable ? res.body : '', contentType: res.contentType, contentLength: res.contentLength });
+    const parsed = readable ? parseMetadata(res.body, res.finalUrl) : {};
+    result = {
+      ...fallback,
+      ...Object.fromEntries(Object.entries(parsed).filter(([, v]) => v)),
+      ...(page.image ? { image: page.image } : {}),
+      kind: page.kind,
+      meta: page.meta,
+      status,
+    };
   } catch (err) {
-    return { ...fallback, status: err.code === 'SSRF_BLOCKED' ? 'blocked' : 'unknown', error: err.message };
+    result = { ...fallback, status: err.code === 'SSRF_BLOCKED' ? 'blocked' : 'unknown', error: err.message };
   }
+
+  // GitHub stars / LeetCode difficulty come from their public APIs
+  const extras = await fetchExtras(result.kind, result.meta);
+  result.meta = extras.meta;
+  if (extras.title && (!result.title || result.title === new URL(url).hostname || /leetcode/i.test(result.title))) result.title = extras.title;
+  if (extras.description && !result.description) result.description = extras.description;
+  return result;
 }
 
 module.exports = { fetchMetadata, parseMetadata, classifyStatus };

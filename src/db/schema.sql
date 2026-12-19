@@ -104,3 +104,22 @@ CREATE TABLE IF NOT EXISTS otp_codes (
 CREATE INDEX IF NOT EXISTS idx_otp_lookup ON otp_codes(destination, purpose, created_at DESC);
 
 ALTER TABLE folders ADD COLUMN IF NOT EXISTS color VARCHAR(20) NOT NULL DEFAULT 'indigo';
+
+-- ============================================================
+-- v3: smart link types + To do / In progress / Done
+-- ============================================================
+ALTER TABLE links ADD COLUMN IF NOT EXISTS kind VARCHAR(20) NOT NULL DEFAULT 'website';
+ALTER TABLE links ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE links ADD COLUMN IF NOT EXISTS progress VARCHAR(12) NOT NULL DEFAULT 'todo';
+ALTER TABLE links ADD COLUMN IF NOT EXISTS done_at TIMESTAMPTZ;
+-- NULL = not analysed yet; the background job fills in type facts for older links
+ALTER TABLE links ADD COLUMN IF NOT EXISTS enriched_at TIMESTAMPTZ;
+
+DO $$ BEGIN
+  ALTER TABLE links ADD CONSTRAINT links_progress_check CHECK (progress IN ('todo', 'doing', 'done'));
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_links_user_kind ON links(user_id, kind);
+CREATE INDEX IF NOT EXISTS idx_links_user_progress ON links(user_id, progress);
+CREATE INDEX IF NOT EXISTS idx_links_enrich ON links(enriched_at) WHERE enriched_at IS NULL;

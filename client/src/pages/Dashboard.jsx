@@ -16,6 +16,8 @@ import AddLinkDialog from '../components/dashboard/AddLinkDialog';
 import EditLinkDialog from '../components/dashboard/EditLinkDialog';
 import FolderDialog from '../components/dashboard/FolderDialog';
 import CommandPalette from '../components/dashboard/CommandPalette';
+import FilterBar from '../components/dashboard/FilterBar';
+import { KINDS, PROGRESS } from '../lib/kinds';
 import { useIsMobile } from '../hooks/useMediaQuery';
 import MobileNav from '../components/mobile/MobileNav';
 import MobileHeader from '../components/mobile/MobileHeader';
@@ -29,7 +31,7 @@ import BottomSheet, { SheetButton } from '../components/mobile/BottomSheet';
 import { folderColor, plural, safeUrl } from '../lib/utils';
 
 const PAGE_SIZE = 24;
-const EMPTY_STATS = { total: 0, favorites: 0, archived: 0, broken: 0, addedThisWeek: 0, mostOpened: [] };
+const EMPTY_STATS = { total: 0, favorites: 0, archived: 0, broken: 0, addedThisWeek: 0, todo: 0, doing: 0, done: 0, doneThisWeek: 0, kinds: {}, mostOpened: [] };
 const EMPTY_TEXT = {
   all: 'Nothing saved yet. Add a link and it will show up here.',
   favorites: 'Star a link to keep it here for quick access.',
@@ -38,6 +40,15 @@ const EMPTY_TEXT = {
   archived: 'Archived links rest here, out of the way but still searchable.',
   folder: 'This folder is empty. Drag a link onto it in the sidebar, or add one now.',
 };
+
+function emptyMessage(filter, view) {
+  const kind = filter.kind && KINDS[filter.kind].plural.toLowerCase();
+  const status = filter.progress && PROGRESS[filter.progress].label;
+  if (kind && status) return `No ${kind} marked “${status}” here.`;
+  if (kind) return `No ${kind} here yet.`;
+  if (status) return `Nothing here is marked “${status}”.`;
+  return EMPTY_TEXT[view];
+}
 
 function buildQuery({ filter, search, sort, page }) {
   const p = new URLSearchParams({ page, limit: PAGE_SIZE });
@@ -49,6 +60,8 @@ function buildQuery({ filter, search, sort, page }) {
   if (filter.view === 'broken') p.set('status', 'broken');
   if (filter.view === 'unfiled') p.set('folderId', 'none');
   if (filter.view === 'folder') p.set('folderId', filter.folderId);
+  if (filter.kind) p.set('kind', filter.kind);
+  if (filter.progress) p.set('progress', filter.progress);
   return p.toString();
 }
 
@@ -91,6 +104,7 @@ export default function Dashboard() {
   const [links, setLinks] = useState([]);
   const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
   const [recent, setRecent] = useState([]);
+  const [inProgress, setInProgress] = useState([]);
   const [folders, setFolders] = useState([]);
   const [tags, setTags] = useState([]);
   const [stats, setStats] = useState(EMPTY_STATS);
@@ -145,8 +159,9 @@ export default function Dashboard() {
 
   const loadLinks = useCallback(async () => {
     if (view === 'home') {
-      const res = await api.get('/links?limit=6');
+      const [res, doing] = await Promise.all([api.get('/links?limit=6'), api.get('/links?progress=doing&limit=4')]);
       setRecent(res.data);
+      setInProgress(doing.data);
       return;
     }
     if (view === 'folders') return;
@@ -169,8 +184,23 @@ export default function Dashboard() {
   const viewMeta = VIEWS.find((v) => v.id === view);
 
   // ---------- link actions ----------
-  async function handleAction(action, link) {
+  async function handleAction(action, link, value) {
     try {
+      if (action === 'progress') {
+        const patch = (l) => (l.id === link.id ? { ...l, progress: value } : l);
+        setLinks((ls) => ls.map(patch));
+        setRecent((ls) => ls.map(patch));
+        setSheetLink((l) => (l && l.id === link.id ? { ...l, progress: value } : l));
+        await api.patch(`/links/${link.id}`, { progress: value });
+        if (value === 'done') {
+          toast('Marked as done', 'success', {
+            label: 'Undo',
+            onClick: async () => { await api.patch(`/links/${link.id}`, { progress: link.progress }); reload(); },
+          });
+        } else toast(value === 'doing' ? 'Marked as in progress' : 'Moved back to To do');
+        await reload();
+        return;
+      }
       if (action === 'open') { api.post(`/links/${link.id}/click`).catch(() => {}); return; }
       if (action === 'copy') { await navigator.clipboard.writeText(link.url); toast('Link copied'); return; }
       if (action === 'edit') { setEditing(link); return; }
@@ -321,7 +351,7 @@ export default function Dashboard() {
           <div className="px-4 py-16 text-center">
             {search && <SearchX className="mx-auto size-10 text-ink-faint" />}
             <p className="mt-3 text-ink-soft">
-              {search ? `Nothing matches “${search}”. Try a word from the title, the site or your notes.` : EMPTY_TEXT[view]}
+              {search ? `Nothing matches “${search}”. Try a word from the title, the site or your notes.` : emptyMessage(filter, view)}
             </p>
             {!search && view !== 'broken' && view !== 'archived' && (
               <button type="button" className="btn btn-primary mt-6 px-6 py-3" onClick={() => setAddOpen(true)}><Plus className="size-5" /> Add a link</button>
@@ -354,7 +384,7 @@ export default function Dashboard() {
           <MobileHeader title="LinkVault" tools={tools} {...header} />
           {!statsLoaded ? <div className="mt-4 h-40 animate-pulse rounded-2xl bg-raised" /> : (
             <MobileHome
-              user={user} stats={stats} recent={recent} folders={folders}
+              user={user} stats={stats} recent={recent} inProgress={inProgress} folders={folders}
               onSelect={(f) => { setSearchMode(false); setFilter(f); }} onOpenFolder={openFolder}
               onAdd={() => setAddOpen(true)} onNewFolder={() => setFolderDialog({})}
               onAction={handleAction} onMore={setSheetLink} onSeeAll={() => goTab('links')}
@@ -435,6 +465,8 @@ export default function Dashboard() {
               onView={(v) => setFilter((f) => ({ ...f, view: v, folderId: null }))}
               onClearTag={() => setFilter((f) => ({ ...f, tag: null }))}
               onSort={() => setSortOpen(true)}
+              progress={filter.progress} onProgress={(progress) => setFilter((f) => ({ ...f, progress }))}
+              kind={filter.kind} onKind={(kind) => setFilter((f) => ({ ...f, kind }))}
             />
           </MobileHeader>
           {list}
@@ -515,7 +547,7 @@ export default function Dashboard() {
           {view === 'home' ? (
             !statsLoaded ? <Skeleton layout="grid" /> : (
               <HomeView
-                user={user} stats={stats} recent={recent} folders={folders}
+                user={user} stats={stats} recent={recent} inProgress={inProgress} folders={folders}
                 onSelect={setFilter} onAdd={() => setAddOpen(true)} onNewFolder={() => setFolderDialog({})}
                 onAction={handleAction} onTagClick={onTagClick}
               />
@@ -565,11 +597,18 @@ export default function Dashboard() {
                 )}
               </header>
 
+              <FilterBar
+                className="-mt-2 mb-6" stats={stats}
+                progress={filter.progress || null} kind={filter.kind || null}
+                onProgress={(progress) => setFilter((f) => ({ ...f, progress }))}
+                onKind={(kind) => setFilter((f) => ({ ...f, kind }))}
+              />
+
               {loading && !links.length ? <Skeleton layout={layout} /> : links.length === 0 ? (
                 <div className="mx-auto max-w-sm py-16 text-center">
                   {search ? <SearchX className="mx-auto size-10 text-ink-faint" /> : null}
                   <p className="mt-4 text-lg text-ink-soft">
-                    {search ? `No links match “${search}”. Try a word from the title, the site name or your notes.` : EMPTY_TEXT[view]}
+                    {search ? `No links match “${search}”. Try a word from the title, the site name or your notes.` : emptyMessage(filter, view)}
                   </p>
                   {!search && view !== 'broken' && view !== 'archived' && (
                     <button type="button" className="btn btn-primary mt-6" onClick={() => setAddOpen(true)}><Plus className="size-4" /> Add a link</button>

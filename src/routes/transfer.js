@@ -1,5 +1,6 @@
 const express = require('express');
 const multer = require('multer');
+const config = require('../config');
 const { z } = require('zod');
 const db = require('../db');
 const { validate } = require('../middleware');
@@ -7,6 +8,8 @@ const { asyncHandler, badRequest } = require('../utils/errors');
 const { normalizeUrl } = require('../utils/normalizeUrl');
 const { parseBookmarksHtml, buildBookmarksHtml } = require('../services/bookmarks');
 const { LINK_SELECT, serializeLink } = require('../services/links');
+const { detectFromUrl } = require('../services/linkTypes');
+const { enrichSoon } = require('../jobs/enrich');
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -44,11 +47,12 @@ router.post('/import', upload.single('file'), asyncHandler(async (req, res) => {
         continue;
       }
       const { rowCount } = await client.query(
-        `INSERT INTO links (user_id, folder_id, url, normalized_url, title, favicon, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, NOW()))
+        `INSERT INTO links (user_id, folder_id, url, normalized_url, title, favicon, created_at, kind, meta)
+         VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, NOW()), $8, $9)
          ON CONFLICT (user_id, normalized_url) DO NOTHING`,
         [uid, b.folder ? folderIds.get(b.folder) : null, b.url, normalized,
-          b.title || new URL(b.url).hostname, `${new URL(b.url).origin}/favicon.ico`, b.addedAt],
+          b.title || new URL(b.url).hostname, `${new URL(b.url).origin}/favicon.ico`, b.addedAt,
+          detectFromUrl(b.url).kind, JSON.stringify(detectFromUrl(b.url).meta)],
       );
       if (rowCount) imported++;
       else skipped++;
@@ -56,6 +60,8 @@ router.post('/import', upload.single('file'), asyncHandler(async (req, res) => {
     return { found: bookmarks.length, imported, skipped, foldersCreated: folderNames.length };
   });
 
+  // fill in video lengths, stars, reading times… in the background
+  if (summary.imported && !config.isTest) enrichSoon({ userId: uid });
   res.status(201).json(summary);
 }));
 
@@ -83,9 +89,9 @@ router.get(
         if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // prevent CSV/formula injection in Excel
         return `"${s.replace(/"/g, '""')}"`;
       };
-      const header = ['url', 'title', 'description', 'notes', 'folder', 'tags', 'favorite', 'archived', 'status', 'created_at'];
+      const header = ['url', 'title', 'description', 'notes', 'folder', 'tags', 'type', 'progress', 'favorite', 'archived', 'status', 'created_at'];
       const lines = links.map((l) => [l.url, l.title, l.description, l.notes, l.folderName, l.tags.join(';'),
-        l.isFavorite, l.isArchived, l.status, new Date(l.createdAt).toISOString()].map(esc).join(','));
+        l.kind, l.progress, l.isFavorite, l.isArchived, l.status, new Date(l.createdAt).toISOString()].map(esc).join(','));
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="linkvault-${stamp}.csv"`);
       return res.send([header.join(','), ...lines].join('\n'));

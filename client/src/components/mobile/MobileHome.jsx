@@ -22,7 +22,7 @@ function SectionTitle({ children, action, onAction }) {
 }
 
 /** Phone home: greeting, folders you can swipe through, recent links and the ones you open most. */
-export default function MobileHome({ user, stats, recent, folders, onSelect, onOpenFolder, onAdd, onNewFolder, onAction, onMore, onSeeAll }) {
+export default function MobileHome({ user, stats, recent, inProgress = [], folders, onSelect, onOpenFolder, onAdd, onNewFolder, onAction, onMore, onSeeAll }) {
   const firstName = (user?.name || '').split(' ')[0];
   const active = stats.total - stats.archived;
 
@@ -44,7 +44,8 @@ export default function MobileHome({ user, stats, recent, folders, onSelect, onO
     <div>
       <h2 className="mt-2 text-[28px] leading-tight font-bold tracking-tight">{greeting()}, {firstName}.</h2>
       <p className="mt-1.5 text-[15px] text-ink-soft">
-        {plural(active, 'link')} saved{stats.addedThisWeek > 0 ? `, ${stats.addedThisWeek} this week` : ''}.
+        {plural(active, 'link')} saved{stats.todo > 0 ? `, ${stats.todo} to do` : ''}.
+        {stats.doneThisWeek > 0 && <span className="text-ok"> {stats.doneThisWeek} finished this week.</span>}
       </p>
 
       <InstallApp className="mt-5" />
@@ -83,6 +84,15 @@ export default function MobileHome({ user, stats, recent, folders, onSelect, onO
           <span className="grid justify-items-center gap-2"><FolderPlus className="size-6" /> New folder</span>
         </button>
       </div>
+
+      {inProgress.length > 0 && (
+        <>
+          <SectionTitle action="See all" onAction={() => onSelect({ view: 'all', folderId: null, tag: null, progress: 'doing' })}>Continue</SectionTitle>
+          <ul className="-mx-4 divide-y divide-line border-y border-line bg-surface">
+            {inProgress.map((l) => <MobileLinkRow key={l.id} link={l} onAction={onAction} onMore={onMore} />)}
+          </ul>
+        </>
+      )}
 
       {recent.length > 0 && (
         <>

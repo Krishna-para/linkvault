@@ -20,6 +20,10 @@ function serializeLink(row) {
     folderName: row.folder_name ?? null,
     folderColor: row.folder_color ?? null,
     tags: row.tags ?? [],
+    kind: row.kind || 'website',
+    meta: row.meta || {},
+    progress: row.progress || 'todo',
+    doneAt: row.done_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -58,7 +62,7 @@ const SORTS = {
 
 /** List links with filters, full-text search, sorting and pagination. */
 async function listLinks(userId, filters) {
-  const { search, tag, folderId, favorite, archived, status, sort, page, limit } = filters;
+  const { search, tag, folderId, favorite, archived, status, kind, progress, sort, page, limit } = filters;
   const where = ['l.user_id = $1'];
   const params = [userId];
   const add = (value) => {
@@ -69,6 +73,8 @@ async function listLinks(userId, filters) {
   where.push(`l.is_archived = ${add(archived ?? false)}`);
   if (favorite !== undefined) where.push(`l.is_favorite = ${add(favorite)}`);
   if (status) where.push(`l.status = ${add(status)}`);
+  if (kind) where.push(`l.kind = ${add(kind)}`);
+  if (progress) where.push(`l.progress = ${add(progress)}`);
   if (folderId === 'none') where.push('l.folder_id IS NULL');
   else if (folderId !== undefined) where.push(`l.folder_id = ${add(Number(folderId))}`);
   if (tag) {

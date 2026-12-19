@@ -7,6 +7,9 @@ const { normalizeUrl, parseHttpUrl } = require('../utils/normalizeUrl');
 const { fetchMetadata } = require('../services/metadata');
 const { setLinkTags, addLinkTags } = require('../services/tags');
 const { getLinkById, assertFolderOwned, listLinks } = require('../services/links');
+const { KINDS } = require('../services/linkTypes');
+
+const PROGRESS = ['todo', 'doing', 'done'];
 
 const router = express.Router();
 
@@ -20,6 +23,8 @@ const listQuery = z.object({
   favorite: boolString.optional(),
   archived: boolString.optional(),
   status: z.enum(['ok', 'broken', 'unknown', 'blocked']).optional(),
+  kind: z.enum(KINDS).optional(),
+  progress: z.enum(PROGRESS).optional(),
   sort: z.enum(['newest', 'oldest', 'title', 'popular']).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -32,6 +37,7 @@ const createSchema = z.object({
   folderId: z.number().int().positive().nullable().optional(),
   tags: z.array(z.string().max(50)).max(20).optional(),
   isFavorite: z.boolean().optional(),
+  progress: z.enum(PROGRESS).optional(),
 });
 
 const updateSchema = z.object({
@@ -42,11 +48,12 @@ const updateSchema = z.object({
   tags: z.array(z.string().max(50)).max(20).optional(),
   isFavorite: z.boolean().optional(),
   isArchived: z.boolean().optional(),
+  progress: z.enum(PROGRESS).optional(),
 }).refine((obj) => Object.keys(obj).length > 0, 'Provide at least one field to update');
 
 const bulkSchema = z.object({
   ids: z.array(z.number().int().positive()).min(1).max(200),
-  action: z.enum(['delete', 'archive', 'unarchive', 'favorite', 'unfavorite', 'move', 'addTags']),
+  action: z.enum(['delete', 'archive', 'unarchive', 'favorite', 'unfavorite', 'move', 'addTags', 'markTodo', 'markDoing', 'markDone']),
   folderId: z.number().int().positive().nullable().optional(),
   tags: z.array(z.string().max(50)).max(20).optional(),
 });
@@ -63,7 +70,11 @@ router.get('/stats', asyncHandler(async (req, res) => {
             COUNT(*) FILTER (WHERE is_favorite)::int AS favorites,
             COUNT(*) FILTER (WHERE is_archived)::int AS archived,
             COUNT(*) FILTER (WHERE status = 'broken')::int AS broken,
-            COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '7 days')::int AS "addedThisWeek"
+            COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '7 days')::int AS "addedThisWeek",
+            COUNT(*) FILTER (WHERE NOT is_archived AND progress = 'todo')::int AS todo,
+            COUNT(*) FILTER (WHERE NOT is_archived AND progress = 'doing')::int AS doing,
+            COUNT(*) FILTER (WHERE NOT is_archived AND progress = 'done')::int AS done,
+            COUNT(*) FILTER (WHERE done_at > NOW() - INTERVAL '7 days')::int AS "doneThisWeek"
      FROM links WHERE user_id = $1`,
     [req.user.id],
   );
@@ -72,7 +83,15 @@ router.get('/stats', asyncHandler(async (req, res) => {
      WHERE user_id = $1 AND click_count > 0 ORDER BY click_count DESC LIMIT 5`,
     [req.user.id],
   );
-  res.json({ ...rows[0], mostOpened: top.rows });
+  const kinds = await db.query(
+    `SELECT kind, COUNT(*)::int AS count FROM links WHERE user_id = $1 AND NOT is_archived GROUP BY kind`,
+    [req.user.id],
+  );
+  res.json({
+    ...rows[0],
+    kinds: Object.fromEntries(kinds.rows.map((r) => [r.kind, r.count])),
+    mostOpened: top.rows,
+  });
 }));
 
 // GET /api/links/preview?url= — fetch page info without saving (used by the "Add link" dialog)
@@ -89,7 +108,7 @@ router.get(
     const meta = await fetchMetadata(url);
     res.json({
       url, title: meta.title, description: meta.description, favicon: meta.favicon, image: meta.image,
-      status: meta.status, alreadySavedId: dup.rows[0]?.id ?? null,
+      status: meta.status, kind: meta.kind, meta: meta.meta, alreadySavedId: dup.rows[0]?.id ?? null,
     });
   }),
 );
@@ -118,10 +137,12 @@ router.post('/', validate({ body: createSchema }), asyncHandler(async (req, res)
   const linkId = await db.withTransaction(async (client) => {
     const { rows } = await client.query(
       `INSERT INTO links (user_id, folder_id, url, normalized_url, title, description, favicon, image, notes,
-                          is_favorite, status, last_checked_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW()) RETURNING id`,
+                          is_favorite, status, last_checked_at, kind, meta, progress, done_at, enriched_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW(),$12,$13,$14,$15,NOW()) RETURNING id`,
       [req.user.id, req.body.folderId ?? null, url, normalized, req.body.title || meta.title, meta.description,
-        meta.favicon, meta.image, req.body.notes ?? null, req.body.isFavorite ?? false, meta.status],
+        meta.favicon, meta.image, req.body.notes ?? null, req.body.isFavorite ?? false, meta.status,
+        meta.kind, JSON.stringify(meta.meta || {}), req.body.progress || 'todo',
+        req.body.progress === 'done' ? new Date() : null],
     );
     if (req.body.tags) await setLinkTags(client, req.user.id, rows[0].id, req.body.tags);
     return rows[0].id;
@@ -149,6 +170,11 @@ router.patch('/:id', validate({ params: idParam, body: updateSchema }), asyncHan
         params.push(req.body[key]);
         sets.push(`${column} = $${params.length}`);
       }
+    }
+    if (req.body.progress !== undefined) {
+      params.push(req.body.progress);
+      sets.push(`progress = $${params.length}::varchar`);
+      sets.push(`done_at = CASE WHEN $${params.length}::varchar = 'done' THEN COALESCE(done_at, NOW()) ELSE NULL END`);
     }
     if (sets.length) {
       params.push(req.params.id, req.user.id);
@@ -179,9 +205,10 @@ router.post('/:id/refresh', validate({ params: idParam }), asyncHandler(async (r
   await db.query(
     `UPDATE links SET title = COALESCE($1, title), description = COALESCE($2, description),
             favicon = COALESCE($3, favicon), image = COALESCE($4, image),
-            status = $5, last_checked_at = NOW(), updated_at = NOW()
+            status = $5, kind = $8, meta = $9, last_checked_at = NOW(), enriched_at = NOW(), updated_at = NOW()
      WHERE id = $6 AND user_id = $7`,
-    [meta.title, meta.description, meta.favicon, meta.image, meta.status, req.params.id, req.user.id],
+    [meta.title, meta.description, meta.favicon, meta.image, meta.status, req.params.id, req.user.id,
+      meta.kind, JSON.stringify(meta.meta || {})],
   );
   res.json(await getLinkById(req.user.id, req.params.id));
 }));
@@ -208,6 +235,9 @@ router.post('/bulk', validate({ body: bulkSchema }), asyncHandler(async (req, re
       unarchive: 'UPDATE links SET is_archived = FALSE, updated_at = NOW() WHERE user_id = $1 AND id = ANY($2::int[])',
       favorite: 'UPDATE links SET is_favorite = TRUE, updated_at = NOW() WHERE user_id = $1 AND id = ANY($2::int[])',
       unfavorite: 'UPDATE links SET is_favorite = FALSE, updated_at = NOW() WHERE user_id = $1 AND id = ANY($2::int[])',
+      markTodo: "UPDATE links SET progress = 'todo', done_at = NULL, updated_at = NOW() WHERE user_id = $1 AND id = ANY($2::int[])",
+      markDoing: "UPDATE links SET progress = 'doing', done_at = NULL, updated_at = NOW() WHERE user_id = $1 AND id = ANY($2::int[])",
+      markDone: "UPDATE links SET progress = 'done', done_at = COALESCE(done_at, NOW()), updated_at = NOW() WHERE user_id = $1 AND id = ANY($2::int[])",
     };
     if (simple[action]) return (await client.query(simple[action], [uid, ids])).rowCount;
 

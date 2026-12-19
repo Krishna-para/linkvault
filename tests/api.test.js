@@ -1,14 +1,18 @@
 // Integration tests: real Express app + real PostgreSQL (linkvault_test database).
 // Metadata fetching is mocked so tests don't depend on the internet.
-jest.mock('../src/services/metadata', () => ({
-  fetchMetadata: jest.fn(async (url) => ({
-    title: `Title of ${new URL(url).hostname}`,
-    description: 'Mock description about javascript frameworks',
-    favicon: `${new URL(url).origin}/favicon.ico`,
-    image: null,
-    status: 'ok',
-  })),
-}));
+jest.mock('../src/services/metadata', () => {
+  const { detectFromUrl } = jest.requireActual('../src/services/linkTypes');
+  return {
+    fetchMetadata: jest.fn(async (url) => ({
+      title: `Title of ${new URL(url).hostname}`,
+      description: 'Mock description about javascript frameworks',
+      favicon: `${new URL(url).origin}/favicon.ico`,
+      image: null,
+      status: 'ok',
+      ...detectFromUrl(url),
+    })),
+  };
+});
 
 const request = require('supertest');
 const app = require('../src/app');
@@ -261,4 +265,52 @@ describe('import / export', () => {
 test('health check', async () => {
   const res = await request(app).get('/api/health');
   expect(res.body.status).toBe('ok');
+});
+
+describe('smart types and progress', () => {
+  test('saved links get a type from the URL', async () => {
+    const yt = await request(app).post('/api/links').set(auth).send({ url: 'https://youtu.be/abc123XYZ' });
+    expect(yt.body).toMatchObject({ kind: 'youtube', meta: { videoId: 'abc123XYZ' }, progress: 'todo', doneAt: null });
+    const lc = await request(app).post('/api/links').set(auth).send({ url: 'https://leetcode.com/problems/two-sum/' });
+    expect(lc.body).toMatchObject({ kind: 'problem', meta: { platform: 'LeetCode', slug: 'two-sum' } });
+  });
+
+  test('marking done records when, and undoing clears it', async () => {
+    const { body: link } = await request(app).post('/api/links').set(auth).send({ url: 'https://a.com' });
+    const done = await request(app).patch(`/api/links/${link.id}`).set(auth).send({ progress: 'done' });
+    expect(done.body.progress).toBe('done');
+    expect(done.body.doneAt).not.toBeNull();
+    const back = await request(app).patch(`/api/links/${link.id}`).set(auth).send({ progress: 'doing' });
+    expect(back.body).toMatchObject({ progress: 'doing', doneAt: null });
+    const bad = await request(app).patch(`/api/links/${link.id}`).set(auth).send({ progress: 'finished' });
+    expect(bad.status).toBe(400);
+  });
+
+  test('filter by type and progress, with counts in stats', async () => {
+    const ids = [];
+    for (const url of ['https://youtu.be/v1', 'https://youtu.be/v2', 'https://github.com/a/b', 'https://x.com/post']) {
+      ids.push((await request(app).post('/api/links').set(auth).send({ url })).body.id);
+    }
+    await request(app).post('/api/links/bulk').set(auth).send({ ids: [ids[0], ids[2]], action: 'markDone' });
+
+    const videos = await request(app).get('/api/links?kind=youtube').set(auth);
+    expect(videos.body.pagination.total).toBe(2);
+    const doneVideos = await request(app).get('/api/links?kind=youtube&progress=done').set(auth);
+    expect(doneVideos.body.data.map((l) => l.id)).toEqual([ids[0]]);
+    const todo = await request(app).get('/api/links?progress=todo').set(auth);
+    expect(todo.body.pagination.total).toBe(2);
+
+    const { body: stats } = await request(app).get('/api/links/stats').set(auth);
+    expect(stats).toMatchObject({ todo: 2, doing: 0, done: 2, doneThisWeek: 2 });
+    expect(stats.kinds).toEqual({ youtube: 2, github: 1, website: 1 });
+
+    expect((await request(app).get('/api/links?kind=spaceship').set(auth)).status).toBe(400);
+  });
+
+  test('imported bookmarks get their type straight away', async () => {
+    const html = '<DL><p><DT><A HREF="https://www.youtube.com/watch?v=zzz">Lecture</A><DT><A HREF="https://github.com/x/y">Repo</A></DL>';
+    await request(app).post('/api/transfer/import').set(auth).attach('file', Buffer.from(html), 'b.html');
+    const { body } = await request(app).get('/api/links?sort=title').set(auth);
+    expect(body.data.map((l) => l.kind)).toEqual(['youtube', 'github']);
+  });
 });

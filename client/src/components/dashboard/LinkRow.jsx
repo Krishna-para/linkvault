@@ -2,6 +2,8 @@ import { motion } from 'motion/react';
 import { Archive, ArchiveRestore, Copy, Pencil, Star, Trash2, TriangleAlert } from 'lucide-react';
 import Highlight from '../ui/Highlight';
 import { Favicon } from './LinkCard';
+import LinkFacts from '../ui/LinkFacts';
+import ProgressToggle from '../ui/ProgressToggle';
 import { cn, folderColor, hostname, safeUrl, timeAgo } from '../../lib/utils';
 
 /** Compact list view of a link — for scanning many links quickly. */
@@ -20,16 +22,18 @@ export default function LinkRow({ link, query, showFolder = true, onAction, onTa
       }}
       className="group relative flex items-center gap-3.5 border-b border-line px-4 py-3 last:border-b-0 hover:bg-raised/60"
     >
+      <ProgressToggle size="sm" progress={link.progress} onChange={(p) => onAction('progress', link, p)} />
       <Favicon url={link.url} src={link.favicon} className="size-5" />
       <div className="min-w-0 flex-1">
         <a
           href={safeUrl(link.url)} target="_blank" rel="noopener noreferrer"
           onClick={() => onAction('open', link)}
-          className="block truncate font-semibold text-ink after:absolute after:inset-0 after:content-[''] hover:text-cobalt"
+          className={cn("block truncate font-semibold after:absolute after:inset-0 after:content-[''] hover:text-cobalt", link.progress === 'done' ? 'text-ink-faint' : 'text-ink')}
         >
           <Highlight text={link.title || link.url} query={query} />
         </a>
         <div className="mt-0.5 flex min-w-0 items-center gap-2.5 text-[13px] text-ink-faint">
+          <LinkFacts link={link} compact className="shrink-0" />
           <span className="truncate">{hostname(link.url)}</span>
           {showFolder && link.folderName && (
             <span className="hidden shrink-0 items-center gap-1.5 sm:inline-flex">

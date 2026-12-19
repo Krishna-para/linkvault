@@ -76,7 +76,9 @@ async function readLimited(response, maxBytes) {
 /**
  * @returns {Promise<{status:number, finalUrl:string, contentType:string, body:string}>}
  */
-async function safeFetch(inputUrl, { method = 'GET', timeoutMs = DEFAULT_TIMEOUT_MS, maxBytes = DEFAULT_MAX_BYTES, readBody = true } = {}) {
+async function safeFetch(inputUrl, {
+  method = 'GET', timeoutMs = DEFAULT_TIMEOUT_MS, maxBytes = DEFAULT_MAX_BYTES, readBody = true, headers = {}, body,
+} = {}) {
   let currentUrl = inputUrl;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -92,9 +94,12 @@ async function safeFetch(inputUrl, { method = 'GET', timeoutMs = DEFAULT_TIMEOUT
         method,
         redirect: 'manual',
         signal: controller.signal,
+        body: hop === 0 ? body : undefined,
         headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; LinkVaultBot/1.0; +https://github.com/your-username/linkvault)',
+          'User-Agent': 'Mozilla/5.0 (compatible; LinkVaultBot/1.0; +https://github.com/Krishna-para/linkvault)',
           Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.9',
+          ...headers,
         },
       });
 
@@ -105,9 +110,10 @@ async function safeFetch(inputUrl, { method = 'GET', timeoutMs = DEFAULT_TIMEOUT
       }
 
       const contentType = response.headers.get('content-type') || '';
-      const body = readBody && method !== 'HEAD' ? await readLimited(response, maxBytes) : '';
+      const contentLength = Number(response.headers.get('content-length')) || null;
+      const text = readBody && method !== 'HEAD' ? await readLimited(response, maxBytes) : '';
       if (!readBody) await response.body?.cancel();
-      return { status: response.status, finalUrl: url.toString(), contentType, body };
+      return { status: response.status, finalUrl: url.toString(), contentType, contentLength, body: text };
     } finally {
       clearTimeout(timer);
     }

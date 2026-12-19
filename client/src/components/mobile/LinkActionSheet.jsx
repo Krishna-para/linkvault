@@ -4,7 +4,9 @@ import {
 } from 'lucide-react';
 import BottomSheet, { SheetButton } from './BottomSheet';
 import { Thumb } from '../ui/SiteIcon';
-import { folderColor, hostname, safeUrl } from '../../lib/utils';
+import { cn, folderColor, hostname, safeUrl } from '../../lib/utils';
+import { PROGRESS } from '../../lib/kinds';
+import LinkFacts from '../ui/LinkFacts';
 
 /**
  * Everything you can do with a link, as big touch-friendly rows.
@@ -26,8 +28,28 @@ export default function LinkActionSheet({ link, folders, onClose, onAction, onMo
             <div className="min-w-0">
               <p className="line-clamp-2 font-semibold leading-snug">{link.title || link.url}</p>
               <p className="mt-0.5 truncate text-[13px] text-ink-faint">{hostname(link.url)}</p>
+              <LinkFacts link={link} compact showDuration={false} className="mt-1" />
             </div>
           </div>
+
+          {step === 'actions' && (
+            <div className="px-5 pt-4" role="radiogroup" aria-label="Progress">
+              <div className="grid grid-cols-3 gap-1 rounded-xl bg-raised p-1">
+                {Object.entries(PROGRESS).map(([id, { label }]) => (
+                  <button
+                    key={id} type="button" role="radio" aria-checked={link.progress === id}
+                    onClick={run(() => onAction('progress', link, id))}
+                    className={cn(
+                      'rounded-lg py-2.5 text-[14px] font-medium',
+                      link.progress === id ? (id === 'done' ? 'bg-ok text-white' : 'bg-surface text-ink shadow-card') : 'text-ink-soft',
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {step === 'actions' ? (
             <div className="py-1.5">

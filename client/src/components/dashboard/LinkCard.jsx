@@ -2,21 +2,27 @@ import { useState } from 'react';
 import { motion } from 'motion/react';
 import { Archive, ArchiveRestore, Copy, Pencil, Star, Trash2, TriangleAlert } from 'lucide-react';
 import Highlight from '../ui/Highlight';
-import SiteIcon from '../ui/SiteIcon';
+import SiteIcon, { VideoDuration } from '../ui/SiteIcon';
+import LinkFacts from '../ui/LinkFacts';
+import ProgressToggle from '../ui/ProgressToggle';
+import { formatDuration } from '../../lib/kinds';
 import { cn, folderColor, hostname, safeUrl, timeAgo } from '../../lib/utils';
 
 /** Site icon with a coloured-letter fallback (see SiteIcon). */
 const Favicon = SiteIcon;
 
 /** Preview image on desktop cards; hides itself if the image fails to load. */
-function CardImage({ src }) {
+function CardImage({ src, duration }) {
   const [failed, setFailed] = useState(false);
   if (!safeUrl(src) || failed) return null;
   return (
-    <img
-      src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)}
-      className="mb-1 aspect-[1.91/1] w-full rounded-lg border border-line bg-raised object-cover"
-    />
+    <span className="relative mb-1 block overflow-hidden rounded-lg border border-line">
+      <img
+        src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)}
+        className="aspect-[1.91/1] w-full bg-raised object-cover"
+      />
+      {duration && <VideoDuration className="right-1.5 bottom-1.5 text-[12px]">{duration}</VideoDuration>}
+    </span>
   );
 }
 export { Favicon };
@@ -77,7 +83,7 @@ export default function LinkCard({ link, query, showFolder = true, onAction, onT
         style={showTab ? { boxShadow: `inset 0 3px 0 ${tabColor}` } : undefined}
       >
         <div className="flex flex-1 flex-col gap-2 px-4 pt-4 pb-3">
-          {!demo && <CardImage src={link.image} />}
+          <CardImage src={link.image} duration={link.kind === 'youtube' ? formatDuration(link.meta?.duration) : null} />
           <div className="flex min-w-0 items-center gap-2 text-[13px] text-ink-faint">
             <Favicon url={link.url} src={link.favicon} />
             <span className="truncate">{hostname(link.url)}</span>
@@ -87,15 +93,26 @@ export default function LinkCard({ link, query, showFolder = true, onAction, onT
               </span>
             )}
             {link.isFavorite && link.status !== 'broken' && <Star className="ml-auto size-3.5 fill-amber-400 text-amber-400" aria-label="Favorite" />}
+            {!demo && onAction && (
+              <ProgressToggle
+                progress={link.progress} onChange={(p) => onAction('progress', link, p)}
+                className={link.isFavorite || link.status === 'broken' ? 'ml-1' : 'ml-auto'}
+              />
+            )}
           </div>
 
           <a
             href={safeUrl(link.url)} target="_blank" rel="noopener noreferrer"
             onClick={() => onAction?.('open', link)}
-            className="line-clamp-2 font-display text-[17px] leading-snug font-semibold tracking-tight text-ink decoration-cobalt/40 underline-offset-4 hover:underline after:absolute after:inset-0 after:content-['']"
+            className={cn(
+              "line-clamp-2 font-display text-[17px] leading-snug font-semibold tracking-tight decoration-cobalt/40 underline-offset-4 hover:underline after:absolute after:inset-0 after:content-['']",
+              link.progress === 'done' ? 'text-ink-faint' : 'text-ink',
+            )}
           >
             <Highlight text={link.title || link.url} query={query} />
           </a>
+
+          <LinkFacts link={link} showDuration={!safeUrl(link.image)} />
 
           {link.description && (
             <p className="line-clamp-2 text-sm leading-relaxed text-ink-soft">
