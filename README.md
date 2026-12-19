@@ -166,7 +166,7 @@ npm run dev                   # terminal 1: API on http://localhost:4000
 npm run dev:client            # terminal 2: React app on http://localhost:5173 (open this one)
 ```
 
-(Run `npm --prefix client install` once before the first `dev:client`.) In development, Vite forwards `/api` requests to the Express server, so there are no CORS issues.
+(Run `cd client` then `npm install` once before the first `dev:client`.) In development, Vite forwards `/api` requests to the Express server, so there are no CORS issues.
 
 **Production build:** `npm run build` builds React into `client/dist`, and `npm start` serves the app and API together from port 4000.
 
