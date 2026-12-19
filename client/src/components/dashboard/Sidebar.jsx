@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  Archive, Globe, Home, Inbox, Library, LogOut, Plus, Star, TriangleAlert, X,
+  AlarmClock, Archive, ArchiveX, Globe, Home, Inbox, Library, LogOut, Plus, Star, TriangleAlert, X,
 } from 'lucide-react';
 import Logo from '../ui/Logo';
 import ThemeToggle from '../ui/ThemeToggle';
@@ -10,10 +10,12 @@ import { cn, folderColor, FOLDER_COLORS, plural } from '../../lib/utils';
 
 /** Each view has its own colour, like app icons on a phone. */
 export const VIEWS = [
-  { id: 'home', label: 'Home', icon: Home, color: '#7c3aed' },
+  { id: 'home', label: 'Today', icon: Home, color: '#7c3aed' },
+  { id: 'inbox', label: 'Inbox', icon: Inbox, color: '#5b4bef', count: (s) => s.inbox, onlyIfAny: true },
+  { id: 'reminders', label: 'Reminders', icon: AlarmClock, color: '#f59e0b', count: (s) => s.reminders, onlyIfAny: true },
   { id: 'all', label: 'All links', icon: Library, color: '#3b82f6', count: (s) => s.total - s.archived },
   { id: 'favorites', label: 'Favorites', icon: Star, color: '#f59e0b', count: (s) => s.favorites },
-  { id: 'unfiled', label: 'Unfiled', icon: Inbox, color: '#64748b', dropFolderId: null },
+  { id: 'unfiled', label: 'Unfiled', icon: ArchiveX, color: '#64748b', dropFolderId: null },
   { id: 'broken', label: 'Not loading', icon: TriangleAlert, color: '#f43f5e', count: (s) => s.broken, alert: true },
   { id: 'archived', label: 'Archive', icon: Archive, color: '#14b8a6', count: (s) => s.archived },
 ];
@@ -97,12 +99,12 @@ function SectionLabel({ children, action }) {
 }
 
 /** "3 of 12 done" with a gradient bar — a little nudge to finish what you saved. */
-function ProgressCard({ stats }) {
+function ProgressCard({ stats, onClick, active }) {
   const total = (stats.todo || 0) + (stats.doing || 0) + (stats.done || 0);
   if (!total) return null;
   const pct = Math.round(((stats.done || 0) / total) * 100);
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-cobalt-soft p-3.5">
+    <button type="button" onClick={onClick} className={cn('relative block w-full overflow-hidden rounded-2xl bg-cobalt-soft p-3.5 text-left transition-shadow hover:ring-2 hover:ring-cobalt/30', active && 'ring-2 ring-cobalt/60')}>
       <div className="flex items-baseline justify-between">
         <span className="text-[13px] font-semibold text-ink">Your progress</span>
         <span className="font-display text-[18px] font-bold text-cobalt tabular-nums">{pct}%</span>
@@ -116,7 +118,7 @@ function ProgressCard({ stats }) {
       <p className="mt-1.5 text-[12px] text-ink-soft">
         {stats.done} of {plural(total, 'link')} done{stats.doneThisWeek ? `, ${stats.doneThisWeek} this week` : ''}
       </p>
-    </div>
+    </button>
   );
 }
 
@@ -143,7 +145,7 @@ function SidebarContent({ stats, folders, tags, filter, onSelect, onCreateFolder
 
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-2 [scrollbar-width:thin]">
       <nav className="grid gap-0.5" aria-label="Views">
-        {VIEWS.map((v) => {
+        {VIEWS.filter((v) => !v.onlyIfAny || v.count(stats) > 0 || filter.view === v.id).map((v) => {
           const active = viewActive(v.id);
           return (
             <NavItem
@@ -226,7 +228,7 @@ function SidebarContent({ stats, folders, tags, filter, onSelect, onCreateFolder
       </div>
 
       <div className="grid shrink-0 gap-2.5 border-t border-line pt-3">
-        <ProgressCard stats={stats} />
+        <ProgressCard stats={stats} active={filter.view === 'progress'} onClick={() => select({ view: 'progress', folderId: null, tag: null })} />
         <InstallApp variant="nav" />
         <div className="flex items-center gap-2.5 rounded-2xl bg-raised/70 p-2">
           <span className="grid size-10 shrink-0 place-items-center rounded-full p-[2px]" style={{ background: 'var(--grad-brand)' }}>

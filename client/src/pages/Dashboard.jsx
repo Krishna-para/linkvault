@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence } from 'motion/react';
-import { Copy, ExternalLink, Globe, Hash, Lock, MoreHorizontal, Pencil, Plus, SearchX, Trash2, X } from 'lucide-react';
+import { AlarmClock, Copy, ExternalLink, Globe, Hash, Inbox, Lock, MoreHorizontal, Pencil, Plus, SearchX, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -9,7 +9,6 @@ import { useDialog } from '../context/DialogContext';
 import useDebounce from '../hooks/useDebounce';
 import Sidebar, { VIEWS } from '../components/dashboard/Sidebar';
 import Topbar from '../components/dashboard/Topbar';
-import HomeView from '../components/dashboard/HomeView';
 import LinkCard from '../components/dashboard/LinkCard';
 import LinkRow from '../components/dashboard/LinkRow';
 import AddLinkDialog from '../components/dashboard/AddLinkDialog';
@@ -21,23 +20,29 @@ import { KINDS, PROGRESS } from '../lib/kinds';
 import { useIsMobile } from '../hooks/useMediaQuery';
 import MobileNav from '../components/mobile/MobileNav';
 import MobileHeader from '../components/mobile/MobileHeader';
-import MobileHome from '../components/mobile/MobileHome';
 import MobileFolders from '../components/mobile/MobileFolders';
 import MobileLinkRow from '../components/mobile/MobileLinkRow';
 import FilterChips from '../components/mobile/FilterChips';
 import LinkActionSheet from '../components/mobile/LinkActionSheet';
-import AccountSheet from '../components/mobile/AccountSheet';
+import SettingsView from '../components/mobile/SettingsView';
+import TodayHome from '../components/today/TodayHome';
+import ProgressView from '../components/today/ProgressView';
+import RemindDialog from '../components/today/RemindDialog';
+import { formatRemind, timeZone } from '../lib/remind';
 import BottomSheet, { SheetButton } from '../components/mobile/BottomSheet';
 import { folderColor, plural, safeUrl } from '../lib/utils';
 
 const PAGE_SIZE = 24;
-const EMPTY_STATS = { total: 0, favorites: 0, archived: 0, broken: 0, addedThisWeek: 0, todo: 0, doing: 0, done: 0, doneThisWeek: 0, kinds: {}, mostOpened: [] };
+const EMPTY_STATS = { total: 0, favorites: 0, archived: 0, broken: 0, addedThisWeek: 0, todo: 0, doing: 0, done: 0, doneThisWeek: 0, inbox: 0, reminders: 0, kinds: {}, mostOpened: [] };
+const LIST_VIEWS = ['all', 'favorites', 'unfiled', 'broken', 'archived', 'folder', 'inbox', 'reminders'];
 const EMPTY_TEXT = {
   all: 'Nothing saved yet. Add a link and it will show up here.',
   favorites: 'Star a link to keep it here for quick access.',
   unfiled: 'Every link is in a folder. Nicely organised.',
   broken: 'Every link loaded fine the last time it was checked.',
   archived: 'Archived links rest here, out of the way but still searchable.',
+  inbox: 'Nothing to sort. Links you share from other apps without a folder land here.',
+  reminders: 'No reminders set. Tap the clock on any link to bring it back later.',
   folder: 'This folder is empty. Drag a link onto it in the sidebar, or add one now.',
 };
 
@@ -59,6 +64,8 @@ function buildQuery({ filter, search, sort, page }) {
   if (filter.view === 'archived') p.set('archived', 'true');
   if (filter.view === 'broken') p.set('status', 'broken');
   if (filter.view === 'unfiled') p.set('folderId', 'none');
+  if (filter.view === 'inbox') p.set('inbox', 'true');
+  if (filter.view === 'reminders') p.set('reminder', 'true');
   if (filter.view === 'folder') p.set('folderId', filter.folderId);
   if (filter.kind) p.set('kind', filter.kind);
   if (filter.progress) p.set('progress', filter.progress);
@@ -103,8 +110,9 @@ export default function Dashboard() {
   // data
   const [links, setLinks] = useState([]);
   const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
-  const [recent, setRecent] = useState([]);
-  const [inProgress, setInProgress] = useState([]);
+  const [today, setToday] = useState(null);
+  const [progressData, setProgressData] = useState(null);
+  const [remindLink, setRemindLink] = useState(null);
   const [folders, setFolders] = useState([]);
   const [tags, setTags] = useState([]);
   const [stats, setStats] = useState(EMPTY_STATS);
@@ -122,7 +130,6 @@ export default function Dashboard() {
   const isMobile = useIsMobile();
   const [searchMode, setSearchMode] = useState(false);
   const [sheetLink, setSheetLink] = useState(null);
-  const [accountOpen, setAccountOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
   const [folderSheetOpen, setFolderSheetOpen] = useState(false);
 
@@ -159,12 +166,14 @@ export default function Dashboard() {
 
   const loadLinks = useCallback(async () => {
     if (view === 'home') {
-      const [res, doing] = await Promise.all([api.get('/links?limit=6'), api.get('/links?progress=doing&limit=4')]);
-      setRecent(res.data);
-      setInProgress(doing.data);
+      setToday(await api.get(`/links/today?tz=${encodeURIComponent(timeZone())}`));
       return;
     }
-    if (view === 'folders') return;
+    if (view === 'progress') {
+      setProgressData(await api.get(`/links/progress?tz=${encodeURIComponent(timeZone())}`));
+      return;
+    }
+    if (view === 'folders' || view === 'settings') return;
     const res = await api.get(`/links?${buildQuery({ filter: { ...filter, view }, search, sort, page })}`);
     setLinks((prev) => (isMobile && page > 1 ? [...prev, ...res.data] : res.data));
     setPagination(res.pagination);
@@ -180,19 +189,26 @@ export default function Dashboard() {
     loadLinks().catch((err) => toast(err.message, 'error')).finally(() => setLoading(false));
   }, [loadLinks, toast]);
 
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === 'visible' && (view === 'home' || view === 'progress')) reload(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [view, reload]);
+
   const currentFolder = view === 'folder' ? folders.find((f) => f.id === filter.folderId) : null;
   const viewMeta = VIEWS.find((v) => v.id === view);
 
   // ---------- link actions ----------
-  async function handleAction(action, link, value) {
+  async function handleAction(action, link, value, opts = {}) {
     try {
       if (action === 'progress') {
         const patch = (l) => (l.id === link.id ? { ...l, progress: value } : l);
         setLinks((ls) => ls.map(patch));
-        setRecent((ls) => ls.map(patch));
         setSheetLink((l) => (l && l.id === link.id ? { ...l, progress: value } : l));
         await api.patch(`/links/${link.id}`, { progress: value });
-        if (value === 'done') {
+        if (opts.quiet) {
+          // opening the next task marks it as started; refresh once you come back
+        } else if (value === 'done') {
           toast('Marked as done', 'success', {
             label: 'Undo',
             onClick: async () => { await api.patch(`/links/${link.id}`, { progress: link.progress }); reload(); },
@@ -202,6 +218,7 @@ export default function Dashboard() {
         return;
       }
       if (action === 'open') { api.post(`/links/${link.id}/click`).catch(() => {}); return; }
+      if (action === 'remind') { setRemindLink(link); return; }
       if (action === 'copy') { await navigator.clipboard.writeText(link.url); toast('Link copied'); return; }
       if (action === 'edit') { setEditing(link); return; }
       if (action === 'favorite') {
@@ -227,6 +244,35 @@ export default function Dashboard() {
         toast('Link deleted');
       }
       await reload();
+    } catch (err) { toast(err.message, 'error'); }
+  }
+
+  async function setReminder(link, date) {
+    try {
+      await api.patch(`/links/${link.id}`, { remindAt: date ? date.toISOString() : null });
+      toast(date ? `I'll bring it back ${formatRemind(date).replace(/^(Today|Tomorrow)/, (m) => m.toLowerCase())}` : 'Reminder removed', 'success', date ? {
+        label: 'Undo',
+        onClick: async () => { await api.patch(`/links/${link.id}`, { remindAt: link.remindAt || null }); reload(); },
+      } : undefined);
+      await reload();
+    } catch (err) { toast(err.message, 'error'); }
+  }
+
+  async function setGoal(goal) {
+    const weeklyGoal = Math.max(1, Math.min(50, goal));
+    setProgressData((d) => d && { ...d, weeklyGoal });
+    try {
+      await api.patch('/auth/me', { weeklyGoal });
+    } catch (err) { toast(err.message, 'error'); reload(); }
+  }
+
+  async function keepInbox() {
+    try {
+      const res = await api.get('/links?inbox=true&limit=100');
+      if (res.data.length) await api.post('/links/bulk', { ids: res.data.map((l) => l.id), action: 'keep' });
+      toast('Inbox cleared. The links stay in Unfiled.');
+      setFilter({ view: 'all', folderId: null, tag: null });
+      await loadSidebar();
     } catch (err) { toast(err.message, 'error'); }
   }
 
@@ -322,7 +368,7 @@ export default function Dashboard() {
 
   // ======================= PHONE LAYOUT =======================
   if (isMobile) {
-    const tab = searchMode ? 'search' : view === 'home' ? 'home' : (view === 'folders' || view === 'folder') ? 'folders' : 'links';
+    const tab = searchMode ? 'search' : ['home', 'progress', 'settings'].includes(view) ? 'home' : (view === 'folders' || view === 'folder') ? 'folders' : 'links';
     const goTab = (next) => {
       setSearchMode(next === 'search');
       if (next !== 'search') setSearchInput('');
@@ -333,8 +379,8 @@ export default function Dashboard() {
     };
     const openFolder = (id) => { setSearchMode(false); setFilter({ view: 'folder', folderId: id, tag: null }); };
     const openTag = (tag) => { setSearchMode(false); setSearchInput(''); setFilter({ view: 'all', folderId: null, tag }); };
-    const tools = { onImport: importBookmarks, onExport: exportLinks, onCheckLinks: checkLinks };
-    const header = { user, onAccount: () => setAccountOpen(true) };
+    const goView = (v) => { setSearchMode(false); setSearchInput(''); setFilter({ view: v, folderId: null, tag: null }); };
+    const header = { user, onAccount: () => goView('settings') };
 
     const list = (
       <>
@@ -378,16 +424,39 @@ export default function Dashboard() {
     );
 
     let screen;
-    if (tab === 'home') {
-      screen = !statsLoaded ? (
-        <div className="hero -mx-4 h-64 animate-pulse rounded-b-[32px]" />
+    if (view === 'progress') {
+      screen = (
+        <>
+          <MobileHeader title="Your progress" onBack={() => goView('home')} {...header} />
+          <div className="mt-2">
+            <ProgressView
+              data={progressData} isMobile onGoal={setGoal} onAction={handleAction}
+              onFilter={(f) => { setSearchMode(false); setFilter({ view: 'all', folderId: null, tag: null, ...f }); }}
+            />
+          </div>
+        </>
+      );
+    } else if (view === 'settings') {
+      screen = (
+        <>
+          <MobileHeader title="Settings" onBack={() => goView('home')} />
+          <SettingsView
+            user={user} stats={stats} onView={goView} onImport={importBookmarks} onExport={exportLinks}
+            onCheckLinks={checkLinks} onLogout={logout}
+          />
+        </>
+      );
+    } else if (tab === 'home') {
+      screen = !today ? (
+        <div className="pt-16"><div className="h-8 w-2/3 animate-pulse rounded-lg bg-raised" /><div className="mt-8 aspect-[4/3] animate-pulse rounded-[28px] bg-surface" /></div>
       ) : (
-        <MobileHome
-          user={user} stats={stats} recent={recent} inProgress={inProgress} folders={folders}
-          onSelect={(f) => { setSearchMode(false); setFilter(f); }} onOpenFolder={openFolder}
-          onAdd={() => setAddOpen(true)} onNewFolder={() => setFolderDialog({})}
-          onAction={handleAction} onMore={setSheetLink} onSeeAll={() => goTab('links')}
-          onAccount={() => setAccountOpen(true)} tools={tools}
+        <TodayHome
+          user={user} today={today} isMobile emptyVault={statsLoaded && stats.total === 0}
+          alertDot={stats.broken > 0}
+          onAction={handleAction} onRemind={setRemindLink} onMore={setSheetLink} onAdd={() => setAddOpen(true)}
+          onProgress={() => goView('progress')} onAccount={() => goView('settings')}
+          onSeeAll={() => { setSearchMode(false); setFilter({ view: 'all', folderId: null, tag: null, progress: 'todo' }); }}
+          onInbox={() => goView('inbox')}
         />
       );
     } else if (tab === 'search') {
@@ -454,10 +523,38 @@ export default function Dashboard() {
           {list}
         </>
       );
+    } else if (view === 'inbox' || view === 'reminders') {
+      screen = (
+        <>
+          <MobileHeader title={view === 'inbox' ? 'Inbox' : 'Reminders'} onBack={() => goView('all')} {...header}>
+            <p className="pb-1 text-[14px] text-ink-soft">
+              {view === 'inbox' ? 'Shared from other apps. Tap ⋮ to move each one into a folder.' : 'These come back to Home at the time you picked.'}
+            </p>
+            {view === 'inbox' && links.length > 0 && (
+              <button type="button" onClick={keepInbox} className="mb-1 rounded-full bg-raised px-3.5 py-1.5 text-[13px] font-semibold text-ink-soft">Keep all in Unfiled</button>
+            )}
+          </MobileHeader>
+          {list}
+        </>
+      );
     } else {
       screen = (
         <>
-          <MobileHeader title="Links" tools={tools} {...header}>
+          <MobileHeader title="Links" {...header}>
+            {view === 'all' && (stats.inbox > 0 || stats.reminders > 0) && (
+              <div className="flex gap-2 pb-1">
+                {stats.inbox > 0 && (
+                  <button type="button" onClick={() => goView('inbox')} className="inline-flex items-center gap-1.5 rounded-full bg-cobalt-soft px-3.5 py-1.5 text-[14px] font-semibold text-cobalt">
+                    <Inbox className="size-4" /> Inbox <span className="rounded-full bg-cobalt px-1.5 text-[12px] text-white">{stats.inbox}</span>
+                  </button>
+                )}
+                {stats.reminders > 0 && (
+                  <button type="button" onClick={() => goView('reminders')} className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3.5 py-1.5 text-[14px] font-semibold text-amber-800 dark:bg-amber-400/15 dark:text-amber-300">
+                    <AlarmClock className="size-4" /> Reminders {stats.reminders}
+                  </button>
+                )}
+              </div>
+            )}
             <FilterChips
               view={view} stats={stats} tag={filter.tag} sort={sort}
               onView={(v) => setFilter((f) => ({ ...f, view: v, folderId: null }))}
@@ -479,7 +576,7 @@ export default function Dashboard() {
         <MobileNav tab={tab} onTab={goTab} onAdd={() => setAddOpen(true)} />
 
         <LinkActionSheet link={sheetLink} folders={folders} onClose={() => setSheetLink(null)} onAction={handleAction} onMove={moveLink} />
-        <AccountSheet open={accountOpen} onClose={() => setAccountOpen(false)} user={user} onLogout={logout} />
+        <RemindDialog link={remindLink} isMobile onClose={() => setRemindLink(null)} onPick={setReminder} />
 
         <BottomSheet open={sortOpen} onClose={() => setSortOpen(false)} label="Sort links">
           <p className="px-5 pt-1 pb-2 text-[15px] font-semibold">Sort by</p>
@@ -538,18 +635,28 @@ export default function Dashboard() {
           search={searchInput} onSearch={onSearch} sort={sort} onSort={setSort} layout={layout} onLayout={setLayout}
           onAdd={() => setAddOpen(true)} onOpenPalette={() => setPaletteOpen(true)}
           onImport={importBookmarks} onExport={exportLinks} onCheckLinks={checkLinks}
-          showListControls={view !== 'home'}
+          showListControls={LIST_VIEWS.includes(view)}
         />
 
         <div className="mx-auto mt-8 max-w-[1240px]">
           {view === 'home' ? (
-            !statsLoaded ? <Skeleton layout="grid" /> : (
-              <HomeView
-                user={user} stats={stats} recent={recent} inProgress={inProgress} folders={folders}
-                onSelect={setFilter} onAdd={() => setAddOpen(true)} onNewFolder={() => setFolderDialog({})}
-                onAction={handleAction} onTagClick={onTagClick}
+            !today ? <Skeleton layout="grid" /> : (
+              <TodayHome
+                user={user} today={today} emptyVault={statsLoaded && stats.total === 0}
+                onAction={handleAction} onRemind={setRemindLink} onAdd={() => setAddOpen(true)}
+                onProgress={() => setFilter({ view: 'progress', folderId: null, tag: null })}
+                onSeeAll={() => setFilter({ view: 'all', folderId: null, tag: null, progress: 'todo' })}
+                onInbox={() => setFilter({ view: 'inbox', folderId: null, tag: null })}
               />
             )
+          ) : view === 'progress' ? (
+            <>
+              <h1 className="mx-auto mb-6 max-w-[880px] text-[30px] leading-tight font-bold tracking-tight">Your progress</h1>
+              <ProgressView
+                data={progressData} onGoal={setGoal} onAction={handleAction}
+                onFilter={(f) => setFilter({ view: 'all', folderId: null, tag: null, ...f })}
+              />
+            </>
           ) : (
             <>
               <header className="mb-6 flex flex-wrap items-end gap-x-4 gap-y-3">
@@ -560,6 +667,9 @@ export default function Dashboard() {
                   </h1>
                   <p className="mt-1 text-ink-faint">
                     {plural(pagination.total, 'link')}
+                    {view === 'inbox' && links.length > 0 && (
+                      <button type="button" onClick={keepInbox} className="ml-3 rounded-md bg-raised px-2 py-0.5 text-[13px] font-semibold text-ink-soft hover:text-ink">Keep all in Unfiled</button>
+                    )}
                     {filter.tag && (
                       <button type="button" onClick={() => setFilter((f) => ({ ...f, tag: null }))} className="ml-3 inline-flex items-center gap-1 rounded-md bg-cobalt-soft px-2 py-0.5 text-[13px] font-semibold text-cobalt">
                         #{filter.tag} <X className="size-3.5" aria-label="Remove tag filter" />
@@ -648,6 +758,7 @@ export default function Dashboard() {
       />
       <EditLinkDialog link={editing} folders={folders} onClose={() => setEditing(null)} onSaved={reload} />
       <FolderDialog open={!!folderDialog} folder={folderDialog?.folder} onClose={() => setFolderDialog(null)} onSubmit={saveFolder} />
+      <RemindDialog link={remindLink} onClose={() => setRemindLink(null)} onPick={setReminder} />
       <CommandPalette
         open={paletteOpen} onClose={() => setPaletteOpen(false)} folders={folders} tags={tags}
         onSelectFilter={setFilter} onAdd={() => setAddOpen(true)} onNewFolder={() => setFolderDialog({})}

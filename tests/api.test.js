@@ -327,3 +327,77 @@ test('folders can have an emoji, which links show too', async () => {
   const bad = await request(app).patch(`/api/folders/${folder.id}`).set(auth).send({ emoji: '<script>' });
   expect(bad.status).toBe(400);
 });
+
+describe('Today, Inbox, reminders and progress', () => {
+  const save = (body) => request(app).post('/api/links').set(auth).send(body).then((r) => r.body);
+
+  test('Up next puts due reminders first, then in progress, then newest to do', async () => {
+    const a = await save({ url: 'https://a.com' });
+    const b = await save({ url: 'https://b.com', progress: 'doing' });
+    const c = await save({ url: 'https://c.com' });
+    let { body } = await request(app).get('/api/links/today?tz=Asia/Kolkata').set(auth);
+    expect(body.upNext.id).toBe(b.id);
+    expect(body.upNext.reason).toBe('doing');
+    expect(body.next.map((l) => l.id)).toEqual([c.id, a.id]);
+    expect(body.openCount).toBe(3);
+
+    // a reminder in the past jumps to the top
+    await request(app).patch(`/api/links/${a.id}`).set(auth).send({ remindAt: new Date(Date.now() - 60_000).toISOString() });
+    ({ body } = await request(app).get('/api/links/today').set(auth));
+    expect(body.upNext).toMatchObject({ id: a.id, reason: 'reminder' });
+
+    // a reminder in the future hides the link until then
+    await request(app).patch(`/api/links/${c.id}`).set(auth).send({ remindAt: new Date(Date.now() + 86_400_000).toISOString() });
+    ({ body } = await request(app).get('/api/links/today').set(auth));
+    expect([body.upNext.id, ...body.next.map((l) => l.id)]).not.toContain(c.id);
+    expect(body.openCount).toBe(2);
+
+    // finishing a link clears its reminder
+    const done = await request(app).patch(`/api/links/${a.id}`).set(auth).send({ progress: 'done' });
+    expect(done.body.remindAt).toBeNull();
+  });
+
+  test('shared links without a folder wait in the Inbox until filed', async () => {
+    const link = await save({ url: 'https://share.com', inbox: true });
+    const filed = await save({ url: 'https://filed.com', inbox: true, folderId: (await request(app).post('/api/folders').set(auth).send({ name: 'F' })).body.id });
+    expect(link.inbox).toBe(true);
+    expect(filed.inbox).toBe(false);
+    const { body: list } = await request(app).get('/api/links?inbox=true').set(auth);
+    expect(list.data.map((l) => l.id)).toEqual([link.id]);
+    const { body: stats } = await request(app).get('/api/links/stats').set(auth);
+    expect(stats.inbox).toBe(1);
+    const moved = await request(app).patch(`/api/links/${link.id}`).set(auth).send({ folderId: filed.folderId });
+    expect(moved.body.inbox).toBe(false);
+    const again = await save({ url: 'https://keep.com', inbox: true });
+    await request(app).post('/api/links/bulk').set(auth).send({ ids: [again.id], action: 'keep' });
+    expect((await request(app).get(`/api/links/${again.id}`).set(auth)).body.inbox).toBe(false);
+  });
+
+  test('weekly goal can be changed and progress counts this week and the streak', async () => {
+    const goal = await request(app).patch('/api/auth/me').set(auth).send({ weeklyGoal: 8 });
+    expect(goal.body.user.weeklyGoal).toBe(8);
+    expect((await request(app).patch('/api/auth/me').set(auth).send({ weeklyGoal: 0 })).status).toBe(400);
+
+    const a = await save({ url: 'https://a.com', progress: 'done' });
+    const b = await save({ url: 'https://b.com' });
+    // finished yesterday and the day before too
+    await db.query("UPDATE links SET progress = 'done', done_at = NOW() - INTERVAL '1 day' WHERE id = $1", [b.id]);
+    const c = await save({ url: 'https://c.com' });
+    await db.query("UPDATE links SET progress = 'done', done_at = NOW() - INTERVAL '2 days' WHERE id = $1", [c.id]);
+
+    const { body } = await request(app).get('/api/links/progress?tz=UTC').set(auth);
+    expect(body).toMatchObject({ weeklyGoal: 8, doneToday: 1, streak: 3, bestStreak: 3, done: 3, todo: 0 });
+    expect(Object.values(body.activity).reduce((s, n) => s + n, 0)).toBe(3);
+    expect(a.progress).toBe('done');
+  });
+});
+
+describe('streak maths', () => {
+  const { streaks } = require('../src/services/today');
+  test('alive through today, broken by a gap, best kept', () => {
+    expect(streaks(['2026-12-17', '2026-12-18'], '2026-12-19')).toEqual({ current: 2, best: 2 });
+    expect(streaks(['2026-12-19', '2026-12-18'], '2026-12-19').current).toBe(2);
+    expect(streaks(['2026-12-10', '2026-12-11', '2026-12-12', '2026-12-17'], '2026-12-19')).toEqual({ current: 0, best: 3 });
+    expect(streaks([], '2026-12-19')).toEqual({ current: 0, best: 0 });
+  });
+});

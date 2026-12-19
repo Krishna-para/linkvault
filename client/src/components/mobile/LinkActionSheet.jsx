@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
-  Archive, ArchiveRestore, ChevronLeft, Copy, ExternalLink, FolderInput, Inbox, Pencil, Share2, Star, Trash2,
+  Archive, ArchiveRestore, ChevronLeft, Copy, ExternalLink, FolderInput, Inbox, Pencil, Share2, Star, Trash2, AlarmClock,
 } from 'lucide-react';
 import BottomSheet, { SheetButton } from './BottomSheet';
+import { formatRemind } from '../../lib/remind';
 import LinkCover from '../ui/LinkCover';
 import { cn, folderColor, hostname, safeUrl } from '../../lib/utils';
 import { PROGRESS } from '../../lib/kinds';
@@ -66,6 +67,11 @@ export default function LinkActionSheet({ link, folders, onClose, onAction, onMo
                   onClick={run(() => navigator.share({ title: link.title || undefined, url: link.url }).catch(() => {}))}
                 >
                   Share
+                </SheetButton>
+              )}
+              {link.progress !== 'done' && (
+                <SheetButton icon={AlarmClock} hint={link.remindAt ? formatRemind(link.remindAt) : undefined} onClick={run(() => onAction('remind', link))}>
+                  Remind me later
                 </SheetButton>
               )}
               <SheetButton icon={Copy} onClick={run(() => onAction('copy', link))}>Copy link</SheetButton>

@@ -128,3 +128,16 @@ CREATE INDEX IF NOT EXISTS idx_links_enrich ON links(enriched_at) WHERE enriched
 -- v4: folder emoji
 -- ============================================================
 ALTER TABLE folders ADD COLUMN IF NOT EXISTS emoji VARCHAR(16);
+
+-- ============================================================
+-- v5: Today page — Inbox, reminders, weekly goal
+-- ============================================================
+-- links shared from another app without a folder wait in the Inbox until sorted
+ALTER TABLE links ADD COLUMN IF NOT EXISTS inbox BOOLEAN NOT NULL DEFAULT FALSE;
+-- "Remind me later": hidden from Today until this time, then shown first
+ALTER TABLE links ADD COLUMN IF NOT EXISTS remind_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS weekly_goal SMALLINT NOT NULL DEFAULT 5;
+
+CREATE INDEX IF NOT EXISTS idx_links_inbox ON links(user_id) WHERE inbox;
+CREATE INDEX IF NOT EXISTS idx_links_remind ON links(user_id, remind_at) WHERE remind_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_links_done_at ON links(user_id, done_at) WHERE done_at IS NOT NULL;

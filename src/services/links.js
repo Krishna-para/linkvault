@@ -25,6 +25,8 @@ function serializeLink(row) {
     meta: row.meta || {},
     progress: row.progress || 'todo',
     doneAt: row.done_at ?? null,
+    inbox: Boolean(row.inbox),
+    remindAt: row.remind_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -63,7 +65,7 @@ const SORTS = {
 
 /** List links with filters, full-text search, sorting and pagination. */
 async function listLinks(userId, filters) {
-  const { search, tag, folderId, favorite, archived, status, kind, progress, sort, page, limit } = filters;
+  const { search, tag, folderId, favorite, archived, status, kind, progress, inbox, reminder, sort, page, limit } = filters;
   const where = ['l.user_id = $1'];
   const params = [userId];
   const add = (value) => {
@@ -76,6 +78,8 @@ async function listLinks(userId, filters) {
   if (status) where.push(`l.status = ${add(status)}`);
   if (kind) where.push(`l.kind = ${add(kind)}`);
   if (progress) where.push(`l.progress = ${add(progress)}`);
+  if (inbox) where.push('l.inbox');
+  if (reminder) where.push('l.remind_at IS NOT NULL');
   if (folderId === 'none') where.push('l.folder_id IS NULL');
   else if (folderId !== undefined) where.push(`l.folder_id = ${add(Number(folderId))}`);
   if (tag) {

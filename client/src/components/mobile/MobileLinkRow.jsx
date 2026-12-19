@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { MoreVertical, Star, TriangleAlert } from 'lucide-react';
+import { AlarmClock, MoreVertical, Star, TriangleAlert } from 'lucide-react';
 import Highlight from '../ui/Highlight';
 import SiteIcon from '../ui/SiteIcon';
 import LinkCover from '../ui/LinkCover';
@@ -7,6 +7,7 @@ import LinkFacts from '../ui/LinkFacts';
 import ProgressToggle from '../ui/ProgressToggle';
 import { FolderChip } from '../dashboard/LinkCard';
 import { cn, hostname, safeUrl, timeAgo } from '../../lib/utils';
+import { formatRemind } from '../../lib/remind';
 
 /**
  * A link on the phone, in three clean lines next to its thumbnail:
@@ -50,7 +51,11 @@ export default function MobileLinkRow({ link, query, showFolder = true, onAction
           {showFolder && <FolderChip name={link.folderName} color={link.folderColor} emoji={link.folderEmoji} className="max-w-[60%] py-px text-[11.5px]" />}
           {link.isFavorite && <Star className="size-3.5 shrink-0 fill-amber-400 text-amber-400" aria-label="Favorite" />}
           {link.status === 'broken' && <TriangleAlert className="size-3.5 shrink-0 text-danger" aria-label="Not loading" />}
-          <span className="shrink-0 whitespace-nowrap">{timeAgo(link.createdAt)}</span>
+          {link.remindAt && link.progress !== 'done' ? (
+            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-medium text-amber-600 dark:text-amber-400"><AlarmClock className="size-3.5" />{formatRemind(link.remindAt)}</span>
+          ) : (
+            <span className="shrink-0 whitespace-nowrap">{timeAgo(link.createdAt)}</span>
+          )}
         </div>
       </div>
 
