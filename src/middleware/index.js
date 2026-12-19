@@ -54,7 +54,12 @@ function errorHandler(err, req, res, next) {
     });
   }
   if (err instanceof HttpError) {
-    return res.status(err.status).json({ error: err.message, ...(err.details && { details: err.details }) });
+    return res.status(err.status).json({
+      error: err.message,
+      ...(err.details && { details: err.details }),
+      ...(typeof err.code === 'string' && { code: err.code }),
+      ...(err.retryAfter && { retryAfter: err.retryAfter }),
+    });
   }
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON body' });
   if (err.code === '23505') return res.status(409).json({ error: 'Resource already exists' });

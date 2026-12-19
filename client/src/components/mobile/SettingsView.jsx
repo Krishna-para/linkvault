@@ -1,6 +1,9 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import ChangePasswordDialog from '../auth/ChangePasswordDialog';
+import { useToast } from '../../context/ToastContext';
 import {
-  Archive, ChevronRight, Download, FileDown, Inbox, LogOut, Monitor, Moon, Stethoscope, Sun, TriangleAlert, Upload, AlarmClock,
+  Archive, ChevronRight, Crown, Download, FileDown, Inbox, KeyRound, LogOut, Monitor, Moon, Stethoscope, Sun, TriangleAlert, Upload, AlarmClock,
 } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { usePwaInstall } from '../../lib/pwa';
@@ -34,6 +37,8 @@ export default function SettingsView({ user, stats, onView, onImport, onExport, 
   const { theme, setTheme } = useTheme();
   const { canInstall, install } = usePwaInstall();
   const fileRef = useRef(null);
+  const [pwOpen, setPwOpen] = useState(false);
+  const toast = useToast();
   const themes = [['light', 'Light', Sun], ['dark', 'Dark', Moon], ['system', 'Auto', Monitor]];
 
   return (
@@ -46,9 +51,15 @@ export default function SettingsView({ user, stats, onView, onImport, onExport, 
         </span>
         <div className="min-w-0">
           <p className="truncate text-[18px] font-bold">{user?.name}</p>
-          <p className="truncate text-[14px] text-ink-faint">{user?.email}</p>
+          <p className="truncate text-[14px] text-ink-faint">{user?.email || user?.phone}</p>
         </div>
       </div>
+
+      {user?.role === 'admin' && (
+        <Link to="/admin" className="mt-3 flex items-center gap-3 rounded-[20px] bg-amber-50 px-4 py-3.5 text-[16px] font-semibold text-amber-800 ring-1 ring-amber-200 dark:bg-amber-400/10 dark:text-amber-300 dark:ring-amber-400/20">
+          <Crown className="size-5" /> <span className="flex-1">Admin panel</span> <ChevronRight className="size-5" />
+        </Link>
+      )}
 
       <section className="mt-6">
         <h2 className="mb-2 px-1 text-[13px] font-semibold text-ink-faint">Appearance</h2>
@@ -82,6 +93,11 @@ export default function SettingsView({ user, stats, onView, onImport, onExport, 
         ref={fileRef} type="file" accept=".html,.htm" className="hidden"
         onChange={(e) => { const f = e.target.files?.[0]; if (f) onImport(f); e.target.value = ''; }}
       />
+
+      <Group title="Account">
+        <Row icon={KeyRound} color="#7c3aed" onClick={() => setPwOpen(true)}>{user?.hasPassword === false ? 'Set a password' : 'Change password'}</Row>
+      </Group>
+      <ChangePasswordDialog open={pwOpen} onClose={() => setPwOpen(false)} hasPassword={user?.hasPassword !== false} isMobile toast={toast} />
 
       <Group>
         {canInstall && <Row icon={Download} color="#7c3aed" onClick={install}>Install the app</Row>}

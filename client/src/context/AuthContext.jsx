@@ -32,9 +32,24 @@ export function AuthProvider({ children }) {
     saveSession(await api.post('/auth/login', { email, password }, { auth: false }));
   }, [saveSession]);
 
-  const register = useCallback(async (name, email, password) => {
-    saveSession(await api.post('/auth/register', { name, email, password }, { auth: false }));
+  /** Makes the account and emails a code. You're logged in after verifyEmail(). */
+  const register = useCallback(
+    (name, email, password) => api.post('/auth/register', { name, email, password }, { auth: false }),
+    [],
+  );
+
+  const verifyEmail = useCallback(async (email, code) => {
+    saveSession(await api.post('/auth/verify-email', { email, code }, { auth: false }));
   }, [saveSession]);
+
+  // keep the saved profile fresh (role, phone, verified…) when the app opens
+  useEffect(() => {
+    if (!tokenStore.access) return;
+    api.get('/auth/me').then(({ user: me }) => {
+      localStorage.setItem(USER_KEY, JSON.stringify(me));
+      setUser(me);
+    }).catch(() => {});
+  }, []);
 
   const logout = useCallback(() => {
     if (tokenStore.refresh) {
@@ -43,7 +58,10 @@ export function AuthProvider({ children }) {
     clearSession();
   }, [clearSession]);
 
-  const value = useMemo(() => ({ user, login, register, logout }), [user, login, register, logout]);
+  const value = useMemo(
+    () => ({ user, login, register, verifyEmail, logout, saveSession }),
+    [user, login, register, verifyEmail, logout, saveSession],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
