@@ -5,6 +5,7 @@ import { AlertCircle, ArrowLeft, Eye, EyeOff, KeyRound, Loader2, Lock, Mail, Shi
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import OtpInput from '../components/auth/OtpInput';
+import TryDemoButton from '../components/demo/TryDemoButton';
 import { firebaseMessage, googleCancelled, googleIdToken, googleRedirectToken } from '../lib/firebaseAuth';
 import Logo from '../components/ui/Logo';
 import ThemeToggle from '../components/ui/ThemeToggle';
@@ -654,10 +655,15 @@ export default function AuthPage({ mode }) {
 
 function Trust() {
   return (
-    <p className="mt-7 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12.5px] text-ink-faint">
+    <>
+    <p className="mt-6 text-center text-[13.5px] text-ink-soft">
+      Just looking? <TryDemoButton className="inline-flex items-center gap-1 font-semibold text-cobalt hover:underline">Try the demo, no sign-up</TryDemoButton>
+    </p>
+    <p className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12.5px] text-ink-faint">
       <span className="inline-flex items-center gap-1.5"><ShieldCheck className="size-4 text-ok" /> Your links stay private</span>
       <span>Free</span>
       <span>No ads</span>
     </p>
+    </>
   );
 }

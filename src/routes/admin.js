@@ -22,21 +22,24 @@ router.get('/stats', asyncHandler(async (req, res) => {
                      COUNT(*) FILTER (WHERE is_blocked)::int AS blocked,
                      COUNT(*) FILTER (WHERE phone IS NOT NULL)::int AS "withPhone",
                      COUNT(*) FILTER (WHERE email IS NOT NULL AND email_verified_at IS NULL)::int AS unverified
-              FROM users WHERE email IS DISTINCT FROM 'picks@linkvault.local'`),
+              FROM users WHERE email IS DISTINCT FROM 'picks@linkvault.local' AND NOT is_demo`),
     db.query(`SELECT COUNT(*)::int AS total,
                      COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '7 days')::int AS "newThisWeek",
                      COUNT(*) FILTER (WHERE progress = 'done')::int AS done
-              FROM links`),
+              FROM links WHERE user_id NOT IN (SELECT id FROM users WHERE is_demo)`),
     db.query(`SELECT COUNT(*) FILTER (WHERE is_public)::int AS public,
                      COUNT(*) FILTER (WHERE is_public AND is_listed)::int AS listed,
                      COALESCE(SUM(copy_count), 0)::int AS copies
               FROM folders`),
     db.query(`SELECT to_char(d, 'YYYY-MM-DD') AS day,
-                     (SELECT COUNT(*)::int FROM users WHERE created_at::date = d::date) AS signups,
+                     (SELECT COUNT(*)::int FROM users WHERE created_at::date = d::date AND NOT is_demo) AS signups,
                      (SELECT COUNT(*)::int FROM links WHERE created_at::date = d::date) AS links
               FROM generate_series(CURRENT_DATE - 29, CURRENT_DATE, INTERVAL '1 day') d ORDER BY d`),
   ]);
-  res.json({ users: users.rows[0], links: links.rows[0], collections: folders.rows[0], daily: daily.rows });
+  const { rows: [demo] } = await db.query(
+    "SELECT COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '7 days')::int AS \"thisWeek\" FROM users WHERE is_demo",
+  );
+  res.json({ users: users.rows[0], links: links.rows[0], collections: folders.rows[0], daily: daily.rows, demos: demo });
 }));
 
 const listQuery = z.object({
@@ -49,7 +52,7 @@ const listQuery = z.object({
 router.get('/users', validate({ query: listQuery }), asyncHandler(async (req, res) => {
   const { search, filter, page } = req.validatedQuery;
   const limit = 25;
-  const where = ["u.email IS DISTINCT FROM 'picks@linkvault.local'"];
+  const where = ["u.email IS DISTINCT FROM 'picks@linkvault.local'", 'NOT u.is_demo'];
   const params = [];
   if (search) {
     params.push(`%${search.replace(/[%_\\]/g, '\\$&')}%`);

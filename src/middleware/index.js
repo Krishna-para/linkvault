@@ -10,12 +10,17 @@ function requireAuth(req, res, next) {
   if (scheme !== 'Bearer' || !token) return next(unauthorized('Missing access token'));
   try {
     const payload = jwt.verify(token, config.jwt.accessSecret);
-    req.user = { id: Number(payload.sub), email: payload.email };
+    req.user = { id: Number(payload.sub), email: payload.email, demo: Boolean(payload.demo) };
     return next();
   } catch {
     return next(unauthorized('Invalid or expired access token'));
   }
 }
+
+/** Turns off a feature for "Try the demo" accounts (e.g. public sharing, so the demo can't be used for spam). */
+const notInDemo = (what) => (req, res, next) => (
+  req.user?.demo ? res.status(403).json({ error: `${what} is turned off in the demo. Make your own free account to use it.`, code: 'DEMO' }) : next()
+);
 
 /** Like requireAuth, but carries on as a guest when there is no (valid) token. */
 function optionalAuth(req, res, next) {
@@ -68,4 +73,4 @@ function errorHandler(err, req, res, next) {
   return res.status(500).json({ error: 'Internal server error' });
 }
 
-module.exports = { requireAuth, optionalAuth, validate, notFoundHandler, errorHandler };
+module.exports = { requireAuth, optionalAuth, notInDemo, validate, notFoundHandler, errorHandler };

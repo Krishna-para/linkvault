@@ -94,7 +94,7 @@ function AccountMenu({ user, onProfile, onLogout }) {
     >
       <div className="px-3 pt-2 pb-2.5">
         <p className="truncate text-[14px] font-bold">{user.name}</p>
-        <p className="truncate text-[12.5px] text-ink-faint">{user.email || user.phone}</p>
+        <p className="truncate text-[12.5px] text-ink-faint">{user.isDemo ? 'Demo account, deleted in 24 hours' : user.email || user.phone}</p>
       </div>
       <div className="my-1 border-t border-line" />
       <button type="button" role="menuitem" className={menuItem} onClick={onProfile}><UserRound className="size-4 text-ink-faint" /> Your profile</button>

@@ -176,3 +176,9 @@ DO $$ BEGIN
   END IF;
 END $$;
 CREATE INDEX IF NOT EXISTS idx_users_created ON users(created_at DESC);
+
+-- ============================================================
+-- v9: "Try the demo" accounts (each visitor gets their own, deleted after 24 hours)
+-- ============================================================
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX IF NOT EXISTS idx_users_demo ON users(created_at) WHERE is_demo;

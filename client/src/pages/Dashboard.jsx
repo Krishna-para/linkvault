@@ -27,6 +27,7 @@ import MobileLinkRow from '../components/mobile/MobileLinkRow';
 import FilterChips from '../components/mobile/FilterChips';
 import LinkActionSheet from '../components/mobile/LinkActionSheet';
 import ProfileView from '../components/profile/ProfileView';
+import DemoBanner from '../components/demo/DemoBanner';
 import TodayHome from '../components/today/TodayHome';
 import ProgressView from '../components/today/ProgressView';
 import RemindDialog from '../components/today/RemindDialog';
@@ -653,7 +654,7 @@ export default function Dashboard() {
 
     return (
       <div className="min-h-dvh overflow-x-clip">
-        <main className="px-4 pb-32">{screen}</main>
+        <main className="px-4 pb-32"><DemoBanner className="mt-3" />{screen}</main>
 
         <MobileNav tab={tab} onTab={goTab} onAdd={() => setAddOpen(true)} />
 
@@ -707,6 +708,7 @@ export default function Dashboard() {
       />
 
       <main className="min-w-0 flex-1 overflow-x-clip px-8 pt-6 pb-12">
+        <DemoBanner className="mx-auto mb-5 max-w-[880px]" />
 
         <Topbar
           search={searchInput} onSearch={onSearch} sort={sort} onSort={setSort} layout={layout} onLayout={setLayout}

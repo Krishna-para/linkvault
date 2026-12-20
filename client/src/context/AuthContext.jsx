@@ -51,6 +51,11 @@ export function AuthProvider({ children }) {
     }).catch(() => {});
   }, []);
 
+  /** "Try the demo": a fresh private account full of sample links. */
+  const startDemo = useCallback(async () => {
+    saveSession(await api.post('/auth/demo', {}, { auth: false }));
+  }, [saveSession]);
+
   /** After editing your profile: keep the saved copy in step. */
   const updateUser = useCallback((u) => {
     localStorage.setItem(USER_KEY, JSON.stringify(u));
@@ -68,8 +73,8 @@ export function AuthProvider({ children }) {
   }, [clearSession]);
 
   const value = useMemo(
-    () => ({ user, login, register, verifyEmail, logout, saveSession, updateUser, forget }),
-    [user, login, register, verifyEmail, logout, saveSession, updateUser, forget],
+    () => ({ user, login, register, verifyEmail, logout, saveSession, updateUser, forget, startDemo }),
+    [user, login, register, verifyEmail, logout, saveSession, updateUser, forget, startDemo],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
