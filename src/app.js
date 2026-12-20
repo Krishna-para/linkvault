@@ -35,7 +35,11 @@ app.use(cors({ origin: config.corsOrigin === '*' ? true : config.corsOrigin.spli
 app.use(express.json({ limit: '100kb' }));
 app.use('/api', rateLimit({ windowMs: 60 * 1000, limit: config.isTest ? 10000 : 300, standardHeaders: 'draft-7', legacyHeaders: false }));
 
-// Health check (used by Docker / Render)
+// Cheap "are you awake?" check: no database, so pinging it every few minutes
+// keeps the Render server awake without keeping the Neon database awake too
+app.get('/api/ping', (req, res) => res.json({ ok: true }));
+
+// Full health check (also checks the database)
 app.get('/api/health', asyncHandler(async (req, res) => {
   await db.query('SELECT 1');
   res.json({ status: 'ok', uptime: Math.round(process.uptime()) });
