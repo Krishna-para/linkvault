@@ -197,3 +197,22 @@ describe('admin', () => {
     expect((await request(app).get('/api/public/explore')).body.data).toHaveLength(0);
   });
 });
+
+test('the page is allowed to load reCAPTCHA and reach Firebase (phone sign-in)', async () => {
+  const res = await request(app).get('/api/health');
+  const csp = res.headers['content-security-policy'];
+  expect(csp).toMatch(/script-src[^;]*https:\/\/www\.google\.com\/recaptcha\//);
+  expect(csp).toMatch(/frame-src[^;]*https:\/\/\*\.firebaseapp\.com/);
+  expect(csp).toMatch(/connect-src[^;]*https:\/\/identitytoolkit\.googleapis\.com/);
+  expect(csp).toMatch(/default-src 'self'/); // everything else still locked down
+});
+
+test('you can delete your own account with your password and the word DELETE', async () => {
+  const s = await signUp(app);
+  await request(app).post('/api/links').set(bearer(s)).send({ url: 'https://a.com' });
+  expect((await request(app).delete('/api/auth/me').set(bearer(s)).send({ confirm: 'yes', password: 'supersecret1' })).status).toBe(400);
+  expect((await request(app).delete('/api/auth/me').set(bearer(s)).send({ confirm: 'DELETE', password: 'wrong' })).status).toBe(400);
+  expect((await request(app).delete('/api/auth/me').set(bearer(s)).send({ confirm: 'DELETE', password: 'supersecret1' })).status).toBe(204);
+  expect((await db.query('SELECT COUNT(*)::int AS n FROM links')).rows[0].n).toBe(0);
+  expect((await request(app).post('/api/auth/login').send({ email: 'asha@example.com', password: 'supersecret1' })).status).toBe(401);
+});

@@ -51,6 +51,15 @@ export function AuthProvider({ children }) {
     }).catch(() => {});
   }, []);
 
+  /** After editing your profile: keep the saved copy in step. */
+  const updateUser = useCallback((u) => {
+    localStorage.setItem(USER_KEY, JSON.stringify(u));
+    setUser(u);
+  }, []);
+
+  /** After deleting the account: forget everything on this device. */
+  const forget = useCallback(() => clearSession(), [clearSession]);
+
   const logout = useCallback(() => {
     if (tokenStore.refresh) {
       api.post('/auth/logout', { refreshToken: tokenStore.refresh }, { auth: false }).catch(() => {});
@@ -59,8 +68,8 @@ export function AuthProvider({ children }) {
   }, [clearSession]);
 
   const value = useMemo(
-    () => ({ user, login, register, verifyEmail, logout, saveSession }),
-    [user, login, register, verifyEmail, logout, saveSession],
+    () => ({ user, login, register, verifyEmail, logout, saveSession, updateUser, forget }),
+    [user, login, register, verifyEmail, logout, saveSession, updateUser, forget],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

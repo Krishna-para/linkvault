@@ -18,6 +18,16 @@ app.use(helmet({
     directives: {
       ...helmet.contentSecurityPolicy.getDefaultDirectives(),
       'img-src': ["'self'", 'data:', 'https:', 'http:'], // favicons & preview images come from other sites
+      // Firebase phone sign-in: Google's reCAPTCHA check, and Firebase's sign-in servers
+      'script-src': ["'self'", 'https://www.google.com/recaptcha/', 'https://www.gstatic.com/recaptcha/', 'https://apis.google.com'],
+      'frame-src': ["'self'", 'https://www.google.com/recaptcha/', 'https://recaptcha.google.com/recaptcha/', 'https://*.firebaseapp.com'],
+      'connect-src': [
+        "'self'",
+        'https://identitytoolkit.googleapis.com',
+        'https://securetoken.googleapis.com',
+        'https://www.google.com/recaptcha/',
+        'https://recaptchaenterprise.googleapis.com',
+      ],
     },
   },
 }));

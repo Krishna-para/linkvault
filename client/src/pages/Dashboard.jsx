@@ -24,7 +24,7 @@ import MobileFolders from '../components/mobile/MobileFolders';
 import MobileLinkRow from '../components/mobile/MobileLinkRow';
 import FilterChips from '../components/mobile/FilterChips';
 import LinkActionSheet from '../components/mobile/LinkActionSheet';
-import SettingsView from '../components/mobile/SettingsView';
+import ProfileView from '../components/profile/ProfileView';
 import TodayHome from '../components/today/TodayHome';
 import ProgressView from '../components/today/ProgressView';
 import RemindDialog from '../components/today/RemindDialog';
@@ -181,7 +181,7 @@ export default function Dashboard() {
       setProgressData(await api.get(`/links/progress?tz=${encodeURIComponent(timeZone())}`));
       return;
     }
-    if (view === 'folders' || view === 'settings') return;
+    if (view === 'folders' || view === 'profile') return;
     const res = await api.get(`/links?${buildQuery({ filter: { ...filter, view }, search, sort, page })}`);
     setLinks((prev) => (isMobile && page > 1 ? [...prev, ...res.data] : res.data));
     setPagination(res.pagination);
@@ -386,7 +386,7 @@ export default function Dashboard() {
 
   // ======================= PHONE LAYOUT =======================
   if (isMobile) {
-    const tab = searchMode ? 'search' : ['home', 'progress', 'settings'].includes(view) ? 'home' : (view === 'folders' || view === 'folder') ? 'folders' : 'links';
+    const tab = searchMode ? 'search' : ['home', 'progress', 'profile'].includes(view) ? 'home' : (view === 'folders' || view === 'folder') ? 'folders' : 'links';
     const goTab = (next) => {
       setSearchMode(next === 'search');
       if (next !== 'search') setSearchInput('');
@@ -398,7 +398,7 @@ export default function Dashboard() {
     const openFolder = (id) => { setSearchMode(false); setFilter({ view: 'folder', folderId: id, tag: null }); };
     const openTag = (tag) => { setSearchMode(false); setSearchInput(''); setFilter({ view: 'all', folderId: null, tag }); };
     const goView = (v) => { setSearchMode(false); setSearchInput(''); setFilter({ view: v, folderId: null, tag: null }); };
-    const header = { user, onAccount: () => goView('settings') };
+    const header = { user, onAccount: () => goView('profile') };
 
     const list = (
       <>
@@ -454,14 +454,17 @@ export default function Dashboard() {
           </div>
         </>
       );
-    } else if (view === 'settings') {
+    } else if (view === 'profile') {
       screen = (
         <>
-          <MobileHeader title="Settings" onBack={() => goView('home')} />
-          <SettingsView
-            user={user} stats={stats} onView={goView} onImport={importBookmarks} onExport={exportLinks}
-            onCheckLinks={checkLinks} onLogout={logout}
-          />
+          <MobileHeader title="Profile" onBack={() => goView('home')} />
+          <div className="mt-2">
+            <ProfileView
+              folders={folders} stats={stats} isMobile onLogout={logout}
+              onOpenFolder={(id) => { setSearchMode(false); setFilter({ view: 'folder', folderId: id, tag: null }); }}
+              tools={{ stats, onView: goView, onImport: importBookmarks, onExport: exportLinks, onCheckLinks: checkLinks }}
+            />
+          </div>
         </>
       );
     } else if (tab === 'home') {
@@ -472,7 +475,7 @@ export default function Dashboard() {
           user={user} today={today} isMobile emptyVault={statsLoaded && stats.total === 0}
           alertDot={stats.broken > 0}
           onAction={handleAction} onRemind={setRemindLink} onMore={setSheetLink} onAdd={() => setAddOpen(true)}
-          onProgress={() => goView('progress')} onAccount={() => goView('settings')}
+          onProgress={() => goView('progress')} onAccount={() => goView('profile')}
           onSeeAll={() => { setSearchMode(false); setFilter({ view: 'all', folderId: null, tag: null, progress: 'todo' }); }}
           onInbox={() => goView('inbox')}
         />
@@ -656,6 +659,7 @@ export default function Dashboard() {
           onAdd={() => setAddOpen(true)} onOpenPalette={() => setPaletteOpen(true)}
           onImport={importBookmarks} onExport={exportLinks} onCheckLinks={checkLinks}
           showListControls={LIST_VIEWS.includes(view)}
+          user={user} onProfile={() => setFilter({ view: 'profile', folderId: null, tag: null })} onLogout={logout}
         />
 
         <div className="mx-auto mt-8 max-w-[1240px]">
@@ -669,6 +673,11 @@ export default function Dashboard() {
                 onInbox={() => setFilter({ view: 'inbox', folderId: null, tag: null })}
               />
             )
+          ) : view === 'profile' ? (
+            <ProfileView
+              folders={folders} stats={stats} onLogout={logout}
+              onOpenFolder={(id) => setFilter({ view: 'folder', folderId: id, tag: null })}
+            />
           ) : view === 'progress' ? (
             <>
               <h1 className="mx-auto mb-6 max-w-[880px] text-[30px] leading-tight font-bold tracking-tight">Your progress</h1>

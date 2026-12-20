@@ -1,10 +1,8 @@
 import { useState } from 'react';
-import ChangePasswordDialog from '../auth/ChangePasswordDialog';
-import { useToast } from '../../context/ToastContext';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  AlarmClock, Archive, ArchiveX, Compass, Crown, Globe, Home, Inbox, KeyRound, Library, LogOut, Plus, Star, TriangleAlert, X,
+  AlarmClock, Archive, ArchiveX, Compass, Globe, Home, Inbox, Library, LogOut, Plus, Star, TriangleAlert, X,
 } from 'lucide-react';
 import Logo from '../ui/Logo';
 import ThemeToggle from '../ui/ThemeToggle';
@@ -126,8 +124,6 @@ function ProgressCard({ stats, onClick, active }) {
 }
 
 function SidebarContent({ stats, folders, tags, filter, onSelect, onCreateFolder, onDropLink, onAdd, user, onLogout, onClose }) {
-  const [pwOpen, setPwOpen] = useState(false);
-  const toast = useToast();
   const select = (next) => { onSelect(next); onClose?.(); };
   const usedTags = tags.filter((t) => t.linkCount > 0);
   const viewActive = (id) => filter.view === id && !filter.tag && !filter.progress && !filter.kind;
@@ -243,31 +239,26 @@ function SidebarContent({ stats, folders, tags, filter, onSelect, onCreateFolder
       <div className="grid shrink-0 gap-2.5 border-t border-line pt-3">
         <ProgressCard stats={stats} active={filter.view === 'progress'} onClick={() => select({ view: 'progress', folderId: null, tag: null })} />
         <InstallApp variant="nav" />
-        {user?.role === 'admin' && (
-          <Link to="/admin" className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 text-[13px] font-semibold text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-400/10">
-            <Crown className="size-4" /> Admin panel
-          </Link>
-        )}
         <div className="flex items-center gap-2.5 rounded-2xl bg-raised/70 p-2">
-          <span className="grid size-10 shrink-0 place-items-center rounded-full p-[2px]" style={{ background: 'var(--grad-brand)' }}>
-            <span className="grid size-full place-items-center rounded-full bg-surface font-display text-[15px] font-bold text-cobalt">
-              {(user?.name || '?').slice(0, 1).toUpperCase()}
+          <button
+            type="button" onClick={() => select({ view: 'profile', folderId: null, tag: null })}
+            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl text-left" title="Your profile"
+          >
+            <span className="grid size-10 shrink-0 place-items-center rounded-full p-[2px]" style={{ background: 'var(--grad-brand)' }}>
+              <span className="grid size-full place-items-center rounded-full bg-surface font-display text-[15px] font-bold text-cobalt">
+                {(user?.name || '?').slice(0, 1).toUpperCase()}
+              </span>
             </span>
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-bold">{user?.name}</div>
-            <div className="truncate text-[12px] text-ink-faint">{user?.email || user?.phone}</div>
-          </div>
-          <button type="button" className="icon-btn size-8" onClick={() => setPwOpen(true)} aria-label={user?.hasPassword === false ? 'Set a password' : 'Change password'} title={user?.hasPassword === false ? 'Set a password' : 'Change password'}>
-            <KeyRound className="size-[17px]" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-bold">{user?.name}</span>
+              <span className="block truncate text-[12px] text-ink-faint">{filter.view === 'profile' ? 'Your profile' : user?.email || user?.phone}</span>
+            </span>
           </button>
-          <ThemeToggle className="size-8" />
           <button type="button" className="icon-btn size-8 hover:text-danger" onClick={onLogout} aria-label="Log out" title="Log out">
             <LogOut className="size-[17px]" />
           </button>
         </div>
       </div>
-      <ChangePasswordDialog open={pwOpen} onClose={() => setPwOpen(false)} hasPassword={user?.hasPassword !== false} toast={toast} />
     </div>
   );
 }

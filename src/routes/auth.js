@@ -294,5 +294,18 @@ router.patch('/me', requireAuth, validate({ body: updateMeSchema }), asyncHandle
   res.json({ user: publicUser(rows[0]) });
 }));
 
+// DELETE /api/auth/me { confirm: 'DELETE', password? } — delete your own account and everything in it
+router.delete('/me', requireAuth, validate({
+  body: z.object({ confirm: z.literal('DELETE', { message: 'Type DELETE to confirm' }), password: z.string().max(128).optional() }),
+}), asyncHandler(async (req, res) => {
+  const { rows: [user] } = await db.query('SELECT * FROM users WHERE id = $1', [req.user.id]);
+  if (!user) throw unauthorized();
+  if (user.password_hash && !(await bcrypt.compare(req.body.password || '', user.password_hash))) {
+    throw badRequest('Your password is not right.');
+  }
+  await db.query('DELETE FROM users WHERE id = $1', [user.id]); // folders, links, tags and sessions go with it
+  res.status(204).end();
+}));
+
 module.exports = router;
 module.exports.normalizePhone = normalizePhone;
