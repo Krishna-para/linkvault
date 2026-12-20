@@ -1,0 +1,57 @@
+# Render Blueprint: Render reads this file and sets up the LinkVault web service.
+# Dashboard → New → Blueprint → pick this repo. You'll be asked for the values marked `sync: false`.
+# The database lives on Neon (free, doesn't expire); paste its connection string as DATABASE_URL.
+services:
+  - type: web
+    name: linkvault
+    runtime: node
+    plan: free
+    region: singapore          # closest Render region to India
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start     # runs database migrations and adds the starter Explore lists on boot
+    healthCheckPath: /api/ping
+    autoDeploy: true           # every merge to main goes live
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: JWT_ACCESS_SECRET
+        generateValue: true     # Render creates a long random secret for you
+      - key: DATABASE_URL
+        sync: false             # Neon connection string
+      - key: APP_URL
+        sync: false             # e.g. https://linkvault-xxxx.onrender.com
+      - key: ADMIN_EMAILS
+        sync: false
+      # AI
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-flash-latest
+      - key: GEMINI_FALLBACK_MODEL
+        value: gemini-flash-lite-latest
+      # Email codes (Gmail)
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "465"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      # Phone sign-in (Firebase)
+      - key: PHONE_AUTH_PROVIDER
+        value: firebase
+      - key: DEFAULT_PHONE_COUNTRY
+        value: IN
+      - key: FIREBASE_API_KEY
+        sync: false
+      - key: FIREBASE_AUTH_DOMAIN
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_APP_ID
+        sync: false

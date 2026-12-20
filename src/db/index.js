@@ -1,7 +1,13 @@
 const { Pool } = require('pg');
 const config = require('../config');
 
-const pool = new Pool({ connectionString: config.databaseUrl });
+const pool = new Pool({
+  connectionString: config.databaseUrl,
+  max: Number(process.env.DB_POOL_MAX || 5),
+  // close idle connections quickly: Neon pauses the database when nobody is connected, which saves free hours
+  idleTimeoutMillis: 10_000,
+  connectionTimeoutMillis: 15_000, // a paused Neon database takes a moment to wake
+});
 
 pool.on('error', (err) => {
   console.error('Unexpected PostgreSQL error', err);
