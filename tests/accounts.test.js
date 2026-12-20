@@ -240,3 +240,77 @@ describe('Brevo email API (works where email ports are blocked)', () => {
     await expect(sendWithBrevo({ to: 'a@x.com', subject: 'Hi', text: 't' })).rejects.toThrow('Brevo 401: Key not found');
   });
 });
+
+describe('the two ways in: Google, or any email with a code', () => {
+  test('email code: new email asks for a name, then the same email logs straight in', async () => {
+    const start = await request(app).post('/api/auth/email/start').send({ email: 'New@Outlook.com' });
+    expect(start.body).toEqual({ ok: true, email: 'new@outlook.com' });
+    expect(outbox.at(-1).subject).toMatch(/sign-in code/);
+
+    const first = await request(app).post('/api/auth/email/verify').send({ email: 'new@outlook.com', code: lastCode('new@outlook.com') });
+    expect(first.body.needsName).toBe(true);
+    const made = await request(app).post('/api/auth/complete-signup').send({ signupToken: first.body.signupToken, name: 'Neha' });
+    expect(made.status).toBe(201);
+    expect(made.body.user).toMatchObject({ name: 'Neha', email: 'new@outlook.com', emailVerified: true, hasPassword: false });
+
+    await db.query("UPDATE otp_codes SET created_at = NOW() - INTERVAL '2 minutes'");
+    await request(app).post('/api/auth/email/start').send({ email: 'new@outlook.com' });
+    const again = await request(app).post('/api/auth/email/verify').send({ email: 'new@outlook.com', code: lastCode('new@outlook.com') });
+    expect(again.body.user.id).toBe(made.body.user.id);
+  });
+
+  test('email code also logs into an account made with a password, and confirms its email', async () => {
+    await request(app).post('/api/auth/register').send({ name: 'Asha', email: 'asha@x.com', password: 'supersecret1' });
+    await db.query("UPDATE otp_codes SET created_at = NOW() - INTERVAL '2 minutes'");
+    await request(app).post('/api/auth/email/start').send({ email: 'asha@x.com' });
+    const res = await request(app).post('/api/auth/email/verify').send({ email: 'asha@x.com', code: lastCode('asha@x.com') });
+    expect(res.body.user).toMatchObject({ name: 'Asha', emailVerified: true, hasPassword: true });
+  });
+
+  test('a code for signing in cannot be used to reset a password', async () => {
+    await signUp(app, { email: 'a@x.com' });
+    await request(app).post('/api/auth/email/start').send({ email: 'a@x.com' });
+    const res = await request(app).post('/api/auth/reset-password').send({ email: 'a@x.com', code: lastCode('a@x.com'), password: 'hijacked123' });
+    expect(res.status).toBe(400);
+  });
+
+  describe('Google', () => {
+    let privateKey;
+    beforeAll(async () => {
+      const keys = await generateKeyPair('RS256');
+      privateKey = keys.privateKey;
+      useKeysForTesting(createLocalJWKSet({ keys: [{ ...(await exportJWK(keys.publicKey)), kid: 'g1', alg: 'RS256' }] }));
+    });
+    beforeEach(() => { config.firebase = { ...config.firebase, projectId: 'linkvault-test', apiKey: 'k' }; config.googleSignIn = true; });
+    const token = (claims, provider = 'google.com') => new SignJWT({ firebase: { sign_in_provider: provider }, ...claims })
+      .setProtectedHeader({ alg: 'RS256', kid: 'g1' })
+      .setIssuer('https://securetoken.google.com/linkvault-test').setAudience('linkvault-test').setSubject('uid-1')
+      .setIssuedAt().setExpirationTime('1h').sign(privateKey);
+
+    test('first time makes an account with the Google name; an existing email gets the same account', async () => {
+      expect((await request(app).get('/api/auth/options')).body.google).toBe(true);
+      const fresh = await request(app).post('/api/auth/google').send({ idToken: await token({ email: 'Ravi@gmail.com', email_verified: true, name: 'Ravi Kumar' }) });
+      expect(fresh.status).toBe(201);
+      expect(fresh.body.user).toMatchObject({ name: 'Ravi Kumar', email: 'ravi@gmail.com', emailVerified: true, hasPassword: false });
+
+      const existing = await signUp(app, { email: 'asha@gmail.com', name: 'Asha' });
+      const same = await request(app).post('/api/auth/google').send({ idToken: await token({ email: 'asha@gmail.com', email_verified: true, name: 'Someone Else' }) });
+      expect(same.body.user).toMatchObject({ id: existing.user.id, name: 'Asha' });
+    });
+
+    test('admins by email, and refusals: unconfirmed email, not Google, Google turned off', async () => {
+      config.adminEmails = ['boss@gmail.com'];
+      const boss = await request(app).post('/api/auth/google').send({ idToken: await token({ email: 'boss@gmail.com', email_verified: true }) });
+      expect(boss.body.user.role).toBe('admin');
+      expect((await request(app).post('/api/auth/google').send({ idToken: await token({ email: 'x@gmail.com', email_verified: false }) })).status).toBe(401);
+      expect((await request(app).post('/api/auth/google').send({ idToken: await token({ email: 'x@gmail.com', email_verified: true }, 'phone') })).status).toBe(401);
+      config.googleSignIn = false;
+      expect((await request(app).post('/api/auth/google').send({ idToken: await token({ email: 'x@gmail.com', email_verified: true }) })).status).toBe(400);
+    });
+  });
+});
+
+test('Google sign-in popups are allowed to talk back to the page', async () => {
+  const res = await request(app).get('/api/ping');
+  expect(res.headers['cross-origin-opener-policy']).toBe('same-origin-allow-popups');
+});

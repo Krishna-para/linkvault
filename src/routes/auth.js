@@ -11,7 +11,7 @@ const { validate, requireAuth } = require('../middleware');
 const { asyncHandler, unauthorized, conflict, badRequest, HttpError } = require('../utils/errors');
 const { createOtp, verifyOtp } = require('../services/otp');
 const { sendEmail, sendSms, otpEmail } = require('../services/notify');
-const { verifyFirebaseToken } = require('../services/firebase');
+const { verifyFirebaseToken, verifyGoogleToken } = require('../services/firebase');
 
 const router = express.Router();
 
@@ -78,9 +78,11 @@ async function startSession(user) {
 
 async function sendEmailCode(to, purpose) {
   const code = await createOtp(to, purpose);
-  const copy = purpose === 'verify_email'
-    ? { subject: `${code} is your LinkVault code`, title: 'Confirm your email', intro: 'Enter this code in LinkVault to finish making your account.' }
-    : { subject: `${code} is your LinkVault reset code`, title: 'Reset your password', intro: 'Enter this code in LinkVault to choose a new password.', footer: "If you didn't ask for this, you can ignore this email." };
+  const copy = {
+    verify_email: { subject: `${code} is your LinkVault code`, title: 'Confirm your email', intro: 'Enter this code in LinkVault to finish making your account.' },
+    email_login: { subject: `${code} is your LinkVault sign-in code`, title: 'Your sign-in code', intro: 'Enter this code in LinkVault to sign in.', footer: "If you didn't try to sign in, you can ignore this email." },
+    reset_password: { subject: `${code} is your LinkVault reset code`, title: 'Reset your password', intro: 'Enter this code in LinkVault to choose a new password.', footer: "If you didn't ask for this, you can ignore this email." },
+  }[purpose];
   const { text, html } = otpEmail({ ...copy, code });
   try {
     await sendEmail({ to, subject: copy.subject, text, html });
@@ -103,8 +105,9 @@ const notVerified = (address) => Object.assign(
 // GET /api/auth/options — which sign-in methods this server offers (the app shows only those)
 router.get('/options', (req, res) => {
   const provider = config.phoneAuthProvider;
-  const firebaseReady = provider === 'firebase' && config.firebase.apiKey && config.firebase.projectId;
+  const firebaseReady = Boolean(config.firebase.apiKey && config.firebase.projectId);
   res.json({
+    google: firebaseReady && config.googleSignIn,
     phone: provider === 'off' ? null : provider === 'firebase' ? (firebaseReady ? 'firebase' : null) : provider,
     firebase: firebaseReady ? config.firebase : null,
     defaultCountry: config.defaultPhoneCountry,
@@ -197,6 +200,48 @@ router.post('/change-password', requireAuth, validate({
   res.json({ ok: true });
 }));
 
+/* ---------------------------------------------------------------- email code (no password) */
+
+/** A short-lived ticket that lets a new person finish sign-up by giving their name. */
+const signupTicket = (claims) => jwt.sign({ ...claims, purpose: 'signup' }, config.jwt.accessSecret, { expiresIn: '15m' });
+
+// POST /api/auth/email/start { email } — emails a sign-in code (same answer whether or not the account exists)
+router.post('/email/start', authLimiter, validate({ body: z.object({ email }) }), asyncHandler(async (req, res) => {
+  const { rows: [user] } = await db.query('SELECT is_blocked FROM users WHERE email = $1', [req.body.email]);
+  if (!user?.is_blocked) await sendEmailCode(req.body.email, 'email_login');
+  res.json({ ok: true, email: req.body.email });
+}));
+
+// POST /api/auth/email/verify { email, code } — logs in, or asks a new person for their name
+router.post('/email/verify', authLimiter, validate({ body: z.object({ email, code: otpCode }) }), asyncHandler(async (req, res) => {
+  await verifyOtp(req.body.email, 'email_login', req.body.code);
+  const { rows: [user] } = await db.query(
+    'UPDATE users SET email_verified_at = COALESCE(email_verified_at, NOW()) WHERE email = $1 RETURNING *',
+    [req.body.email],
+  );
+  if (user) return res.json(await startSession(user));
+  return res.json({ needsName: true, signupToken: signupTicket({ email: req.body.email }) });
+}));
+
+/* ---------------------------------------------------------------- Google */
+
+// POST /api/auth/google { idToken } — Google confirmed the email, so: same email → same account, else a new one
+router.post('/google', authLimiter, validate({ body: z.object({ idToken: z.string().min(100).max(5000) }) }), asyncHandler(async (req, res) => {
+  if (!config.googleSignIn || !config.firebase.projectId) throw badRequest('Google sign-in is not turned on.');
+  const google = await verifyGoogleToken(req.body.idToken);
+  const { rows: [existing] } = await db.query(
+    'UPDATE users SET email_verified_at = COALESCE(email_verified_at, NOW()) WHERE email = $1 RETURNING *',
+    [google.email],
+  );
+  if (existing) return res.json(await startSession(existing));
+  const name = (google.name || google.email.split('@')[0]).slice(0, 100);
+  const { rows: [user] } = await db.query(
+    'INSERT INTO users (name, email, email_verified_at) VALUES ($1, $2, NOW()) RETURNING *',
+    [name, google.email],
+  );
+  return res.status(201).json(await startSession(user));
+}));
+
 /* ---------------------------------------------------------------- phone */
 
 /** Phone checked (by our code or by Firebase): log in, or ask a new user for their name. */
@@ -207,8 +252,7 @@ async function phoneVerified(phone) {
     return startSession(user);
   }
   // new number: a short-lived ticket lets them finish sign-up by giving a name
-  const signupToken = jwt.sign({ phone, purpose: 'phone_signup' }, config.jwt.accessSecret, { expiresIn: '15m' });
-  return { needsName: true, signupToken };
+  return { needsName: true, signupToken: signupTicket({ phone }) };
 }
 
 const phoneBody = z.object({ phone: z.string().trim().min(6).max(25) });
@@ -238,25 +282,29 @@ router.post('/phone/firebase', authLimiter, validate({ body: z.object({ idToken:
   res.json(await phoneVerified(phone));
 }));
 
-// POST /api/auth/phone/complete { signupToken, name } — finish making an account for a new number
-router.post('/phone/complete', authLimiter, validate({
-  body: z.object({ signupToken: z.string().min(20), name: z.string().trim().min(1).max(100) }),
-}), asyncHandler(async (req, res) => {
+// POST /api/auth/complete-signup { signupToken, name } — finish making an account for a new email or phone
+async function completeSignup(req, res) {
   let ticket;
   try {
     ticket = jwt.verify(req.body.signupToken, config.jwt.accessSecret);
   } catch {
-    throw badRequest('This sign-up took too long. Enter your number again.');
+    throw badRequest('This sign-up took too long. Please start again.');
   }
-  if (ticket.purpose !== 'phone_signup' || !ticket.phone) throw badRequest('Invalid sign-up ticket.');
-  const { rows: [existing] } = await db.query('SELECT * FROM users WHERE phone = $1', [ticket.phone]);
+  if (!['signup', 'phone_signup'].includes(ticket.purpose) || !(ticket.email || ticket.phone)) throw badRequest('Invalid sign-up ticket.');
+  const [column, value] = ticket.email ? ['email', ticket.email] : ['phone', ticket.phone];
+  const { rows: [existing] } = await db.query(`SELECT * FROM users WHERE ${column} = $1`, [value]);
   if (existing) return res.json(await startSession(existing));
   const { rows: [user] } = await db.query(
-    'INSERT INTO users (name, phone, phone_verified_at) VALUES ($1, $2, NOW()) RETURNING *',
-    [req.body.name, ticket.phone],
+    ticket.email
+      ? 'INSERT INTO users (name, email, email_verified_at) VALUES ($1, $2, NOW()) RETURNING *'
+      : 'INSERT INTO users (name, phone, phone_verified_at) VALUES ($1, $2, NOW()) RETURNING *',
+    [req.body.name, value],
   );
   return res.status(201).json(await startSession(user));
-}));
+}
+const completeBody = z.object({ signupToken: z.string().min(20), name: z.string().trim().min(1).max(100) });
+router.post('/complete-signup', authLimiter, validate({ body: completeBody }), asyncHandler(completeSignup));
+router.post('/phone/complete', authLimiter, validate({ body: completeBody }), asyncHandler(completeSignup));
 
 /* ---------------------------------------------------------------- session */
 

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useAnimationControls } from 'motion/react';
-import { AlertCircle, ArrowLeft, Eye, EyeOff, Loader2, Lock, Mail, ShieldCheck, Smartphone, User } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Eye, EyeOff, KeyRound, Loader2, Lock, Mail, ShieldCheck, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import OtpInput from '../components/auth/OtpInput';
-import { firebaseMessage, sendFirebaseCode } from '../lib/firebasePhone';
+import { firebaseMessage, googleCancelled, googleIdToken, googleRedirectToken } from '../lib/firebaseAuth';
 import Logo from '../components/ui/Logo';
 import ThemeToggle from '../components/ui/ThemeToggle';
 import { cn } from '../lib/utils';
@@ -73,7 +73,7 @@ function Showcase() {
       ))}
       <motion.div
         initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.6 }}
-        className="absolute -top-5 -right-2 flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-[12px] font-bold text-ink shadow-xl"
+        className="absolute -top-5 -right-2 flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-[12px] font-bold text-[#1e1b4b] shadow-xl"
       >
         <span aria-hidden="true">🔥</span> 6-day streak
       </motion.div>
@@ -219,10 +219,10 @@ function CodeStep({ to, onSubmit, onResend, onBack, backLabel, shake, children }
 }
 
 /* ---------- email: log in ---------- */
-function EmailLogin({ onNeedsVerify, shake }) {
+function EmailLogin({ onNeedsVerify, shake, onUseCode, initialEmail = '' }) {
   const { login } = useAuth();
   const { search } = useLocation();
-  const [form, setForm] = useState({ email: '', password: '' });
+  const [form, setForm] = useState({ email: initialEmail, password: '' });
   const [error, setError] = useState('');
   const [wrong, setWrong] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -242,12 +242,12 @@ function EmailLogin({ onNeedsVerify, shake }) {
     <form onSubmit={submit} noValidate className="grid gap-4">
       <Field label="Email">
         <WithIcon icon={Mail}>
-          <input name="email" type="email" inputMode="email" className="input auth-input pl-11" autoComplete="email" placeholder="you@example.com" autoFocus
+          <input name="email" type="email" inputMode="email" className="input auth-input pl-11" autoComplete="email" placeholder="you@example.com" autoFocus={!initialEmail}
             value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
         </WithIcon>
       </Field>
       <Field label={<span className="flex justify-between">Password <Link to="/forgot" className="font-semibold text-cobalt">Forgot password?</Link></span>}>
-        <PasswordInput value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+        <PasswordInput value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} autoFocus={!!initialEmail} />
       </Field>
       <ErrorBox error={error} />
       <AnimatePresence>
@@ -260,14 +260,11 @@ function EmailLogin({ onNeedsVerify, shake }) {
               <p className="flex items-start gap-2 text-[14px] font-semibold text-danger">
                 <AlertCircle className="mt-0.5 size-4 shrink-0" /> That email and password don't match an account.
               </p>
-              <p className="mt-1.5 pl-6 text-[13.5px] text-ink-soft">New here, or forgot your password?</p>
+              <p className="mt-1.5 pl-6 text-[13.5px] text-ink-soft">New here, or forgot your password? A code works for both.</p>
               <div className="mt-3 flex flex-wrap gap-2 pl-6">
-                <Link
-                  to={`/signup?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(search)), email: form.email.trim() })}`}
-                  className="btn btn-primary btn-sm"
-                >
-                  Create an account
-                </Link>
+                <button type="button" onClick={() => onUseCode(form.email.trim())} className="btn btn-primary btn-sm">
+                  Email me a code
+                </button>
                 <Link to={`/forgot?email=${encodeURIComponent(form.email.trim())}`} className="btn btn-quiet btn-sm">Reset password</Link>
               </div>
             </div>
@@ -275,6 +272,9 @@ function EmailLogin({ onNeedsVerify, shake }) {
         )}
       </AnimatePresence>
       <Submit loading={loading} loadingText="Logging in…">Log in</Submit>
+      <p className="-mt-1 text-center text-[13px] text-ink-faint">
+        <button type="button" onClick={() => onUseCode(form.email.trim())} className="font-semibold text-cobalt hover:underline">Use an email code instead</button>
+      </p>
     </form>
   );
 }
@@ -323,103 +323,130 @@ function EmailSignup({ onNeedsVerify, shake }) {
   );
 }
 
-/* ---------- phone: number → code → (new users) name ---------- */
-function PhoneFlow({ options, shake, isSignup }) {
+/* ---------- choice 1: Continue with Google ---------- */
+function GoogleLogo() {
+  return (
+    <svg viewBox="0 0 48 48" className="size-5" aria-hidden="true">
+      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+      <path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+    </svg>
+  );
+}
+
+function GoogleButton({ options, shake }) {
   const { saveSession } = useAuth();
-  const [step, setStep] = useState('number');
-  const [phone, setPhone] = useState('');
-  const [sentTo, setSentTo] = useState('');
-  const [confirm, setConfirm] = useState(null); // Firebase: code → idToken
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const finish = async (idToken) => saveSession(await api.post('/auth/google', { idToken }, { auth: false }));
+
+  // coming back from Google's page (phones that don't allow popups)
+  useEffect(() => {
+    if (!options.firebase) return;
+    googleRedirectToken(options.firebase)
+      .then((token) => token && finish(token))
+      .catch((err) => { setError(err.status ? err.message : firebaseMessage(err)); });
+  }, [options.firebase]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function go() {
+    setLoading(true); setError('');
+    try {
+      const token = await googleIdToken(options.firebase);
+      if (token) await finish(token);
+    } catch (err) {
+      if (!googleCancelled(err)) { setError(err.status ? err.message : firebaseMessage(err)); shake(); }
+    } finally { setLoading(false); }
+  }
+
+  return (
+    <div className="grid gap-3">
+      <button
+        type="button" onClick={go} disabled={loading}
+        className="flex h-[52px] w-full items-center justify-center gap-3 rounded-2xl bg-surface text-[15.5px] font-semibold text-ink shadow-card ring-1 ring-line transition hover:bg-raised hover:ring-line-strong active:scale-[0.99] disabled:opacity-60"
+      >
+        {loading ? <Loader2 className="size-5 animate-spin" /> : <GoogleLogo />}
+        Continue with Google
+      </button>
+      <ErrorBox error={error} />
+    </div>
+  );
+}
+
+/* ---------- choice 2: any email + a 6-digit code (no password) ---------- */
+function EmailCodeFlow({ shake, onUsePassword, initialEmail = '' }) {
+  const { saveSession } = useAuth();
+  const [step, setStep] = useState('email');
+  const [email, setEmail] = useState(initialEmail);
   const [ticket, setTicket] = useState(null);
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const firebase = options.phone === 'firebase';
-  const prefix = options.defaultCountry === 'IN' ? '+91' : '';
-
-  const toE164 = (raw) => (raw.trim().startsWith('+') ? raw.trim() : `${prefix}${raw.replace(/\D/g, '')}`);
-
-  async function send() {
-    if (firebase) {
-      const e164 = toE164(phone);
-      setConfirm(() => null);
-      const fn = await sendFirebaseCode(options.firebase, e164, 'lv-phone-send');
-      setConfirm(() => fn);
-      setSentTo(e164);
-    } else {
-      const r = await api.post('/auth/phone/start', { phone }, { auth: false });
-      setSentTo(r.phone);
-    }
-  }
-
-  async function submitNumber(e) {
-    e.preventDefault();
-    if (phone.replace(/\D/g, '').length < 8) { setError('Enter your mobile number.'); shake(); return; }
-    setLoading(true); setError('');
-    try { await send(); setStep('code'); } catch (err) { setError(firebase ? firebaseMessage(err) : err.message); shake(); } finally { setLoading(false); }
-  }
-
-  async function verify(code) {
-    let r;
-    if (firebase) {
-      let idToken;
-      try { idToken = await confirm(code); } catch (err) { throw new Error(firebaseMessage(err)); }
-      r = await api.post('/auth/phone/firebase', { idToken }, { auth: false });
-    } else {
-      r = await api.post('/auth/phone/verify', { phone: sentTo, code }, { auth: false });
-    }
-    if (r.needsName) { setTicket(r.signupToken); setStep('name'); return; }
-    saveSession(r);
-  }
-
-  async function submitName(e) {
-    e.preventDefault();
-    if (!name.trim()) { setError('Enter your name.'); shake(); return; }
-    setLoading(true); setError('');
-    try { saveSession(await api.post('/auth/phone/complete', { signupToken: ticket, name: name.trim() }, { auth: false })); } catch (err) { setError(err.message); shake(); } finally { setLoading(false); }
-  }
+  const send = () => api.post('/auth/email/start', { email: email.trim() }, { auth: false });
 
   if (step === 'code') {
     return (
       <CodeStep
-        to={sentTo} shake={shake} onSubmit={verify} onResend={send}
-        onBack={() => { setStep('number'); setError(''); }} backLabel="Change number"
+        to={email.trim().toLowerCase()} shake={shake}
+        onSubmit={async (code) => {
+          const r = await api.post('/auth/email/verify', { email: email.trim(), code }, { auth: false });
+          if (r.needsName) { setTicket(r.signupToken); setStep('name'); setError(''); return; }
+          saveSession(r);
+        }}
+        onResend={send} onBack={() => setStep('email')} backLabel="Different email"
       >
-        {options.phone === 'console' && (
-          <p className="rounded-lg bg-raised px-3 py-2 text-[13px] text-ink-soft">Developer mode: the code is printed in the server terminal, not sent by SMS.</p>
-        )}
+        <p className="text-[13px] text-ink-faint">Can't find it? Check spam or promotions.</p>
       </CodeStep>
     );
   }
   if (step === 'name') {
     return (
-      <form onSubmit={submitName} noValidate className="grid gap-4">
-        <p className="text-ink-soft">Number confirmed. What should we call you?</p>
+      <form
+        noValidate className="grid gap-4"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!name.trim()) { setError('Enter your name.'); shake(); return; }
+          setLoading(true); setError('');
+          try { saveSession(await api.post('/auth/complete-signup', { signupToken: ticket, name: name.trim() }, { auth: false })); } catch (err) { setError(err.message); shake(); } finally { setLoading(false); }
+        }}
+      >
+        <p className="text-ink-soft">Email confirmed. You're new here, so what should we call you?</p>
         <Field label="Name">
           <WithIcon icon={User}>
             <input className="input auth-input pl-11" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder="Asha Verma" autoFocus />
           </WithIcon>
         </Field>
         <ErrorBox error={error} />
-        <Submit loading={loading} loadingText="Creating your vault…">Create account</Submit>
+        <Submit loading={loading} loadingText="Creating your vault…">Create my vault</Submit>
       </form>
     );
   }
   return (
-    <form onSubmit={submitNumber} noValidate className="grid gap-4">
-      <Field label="Mobile number">
-        <div className="flex gap-2">
-          {prefix && <span className="input auth-input grid w-auto shrink-0 place-items-center px-3.5 font-semibold text-ink-soft">🇮🇳 {prefix}</span>}
+    <form
+      noValidate className="grid gap-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!/^\S+@\S+\.\S+$/.test(email)) { setError('Enter a valid email address, like you@example.com.'); shake(); return; }
+        setLoading(true); setError('');
+        try { await send(); setStep('code'); } catch (err) { setError(err.message); shake(); } finally { setLoading(false); }
+      }}
+    >
+      <Field label="Email">
+        <WithIcon icon={Mail}>
           <input
-            type="tel" inputMode="tel" autoComplete="tel-national" className="input auth-input text-[16px] tracking-wide" autoFocus
-            value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="98765 43210"
+            name="email" type="email" inputMode="email" className="input auth-input pl-11" autoComplete="email"
+            placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)}
           />
-        </div>
+        </WithIcon>
       </Field>
       <ErrorBox error={error} />
-      <Submit id="lv-phone-send" loading={loading} loadingText="Sending code…">Send code</Submit>
-      <p className="text-[13px] text-ink-faint">
-        {isSignup ? "We'll text you a code to confirm the number." : "We'll text you a 6-digit code. New numbers get a fresh account."}
+      <Submit loading={loading} loadingText="Sending code…">Continue with email</Submit>
+      <p className="-mt-1 text-center text-[13px] text-ink-faint">
+        We'll email you a 6-digit code. No password needed.{' '}
+        {onUsePassword && (
+          <button type="button" onClick={() => onUsePassword(email.trim())} className="font-semibold text-cobalt hover:underline">Use password instead</button>
+        )}
       </p>
     </form>
   );
@@ -487,7 +514,6 @@ export default function AuthPage({ mode }) {
   const navigate = useNavigate();
   const { verifyEmail } = useAuth();
   const [options, setOptions] = useState({ phone: null });
-  const [method, setMethod] = useState('email');
   const [verifyFor, setVerifyFor] = useState(null);
   const [shakeControls, shake] = useShake();
 
@@ -497,13 +523,16 @@ export default function AuthPage({ mode }) {
 
   const step = verifyFor ? 'verify' : mode;
   const copy = COPY[step];
-  const showMethods = (mode === 'login' || mode === 'signup') && !verifyFor && options.phone;
+  const [usePassword, setUsePassword] = useState(false);
+  const [carryEmail, setCarryEmail] = useState('');
+  useEffect(() => { setUsePassword(false); }, [mode]);
+  const choices = (mode === 'login' || mode === 'signup') && !verifyFor;
 
   const form = (
     <motion.div animate={shakeControls}>
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
-          key={step + method}
+          key={`${step}-${usePassword}`}
           initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}
           transition={{ duration: 0.2, ease: 'easeOut' }}
         >
@@ -515,23 +544,7 @@ export default function AuthPage({ mode }) {
             </p>
           )}
 
-          {showMethods && (
-            <div className="mt-6 grid grid-cols-2 gap-1 rounded-2xl bg-raised p-1.5" role="tablist" aria-label="Sign-in method">
-              {[['email', 'Email', Mail], ['phone', 'Phone', Smartphone]].map(([id, label, Icon]) => (
-                <button
-                  key={id} type="button" role="tab" aria-selected={method === id} onClick={() => setMethod(id)}
-                  className={cn(
-                    'flex items-center justify-center gap-2 rounded-xl py-2.5 text-[14px] font-semibold transition-all',
-                    method === id ? 'bg-surface text-ink shadow-card ring-1 ring-line/60' : 'text-ink-soft hover:text-ink',
-                  )}
-                >
-                  <Icon className={cn('size-4', method === id && 'text-cobalt')} /> {label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          <div className={showMethods ? 'mt-6' : 'mt-7'}>
+          <div className="mt-7">
             {step === 'verify' ? (
               <CodeStep
                 to={verifyFor} shake={shake}
@@ -543,12 +556,37 @@ export default function AuthPage({ mode }) {
               </CodeStep>
             ) : mode === 'forgot' ? (
               <ForgotFlow shake={shake} />
-            ) : method === 'phone' && options.phone ? (
-              <PhoneFlow options={options} shake={shake} isSignup={mode === 'signup'} />
-            ) : mode === 'signup' ? (
-              <EmailSignup onNeedsVerify={setVerifyFor} shake={shake} />
             ) : (
-              <EmailLogin onNeedsVerify={setVerifyFor} shake={shake} />
+              <>
+                {choices && options.google && (
+                  <>
+                    <GoogleButton options={options} shake={shake} />
+                    <div className="my-6 flex items-center gap-3 text-[13px] text-ink-faint">
+                      <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
+                    </div>
+                  </>
+                )}
+                {usePassword ? (
+                  mode === 'signup' ? (
+                    <>
+                      <EmailSignup onNeedsVerify={setVerifyFor} shake={shake} />
+                      <p className="mt-3 text-center text-[13px] text-ink-faint">
+                        <button type="button" onClick={() => setUsePassword(false)} className="font-semibold text-cobalt hover:underline">Use an email code instead</button>
+                      </p>
+                    </>
+                  ) : (
+                    <EmailLogin
+                      onNeedsVerify={setVerifyFor} shake={shake} initialEmail={carryEmail}
+                      onUseCode={(e) => { setCarryEmail(e); setUsePassword(false); }}
+                    />
+                  )
+                ) : (
+                  <EmailCodeFlow
+                    shake={shake} initialEmail={carryEmail || new URLSearchParams(search).get('email') || ''}
+                    onUsePassword={(e) => { setCarryEmail(e); setUsePassword(true); }}
+                  />
+                )}
+              </>
             )}
           </div>
         </motion.div>

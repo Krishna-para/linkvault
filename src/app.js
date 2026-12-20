@@ -14,6 +14,8 @@ const app = express();
 
 app.set('trust proxy', 1);
 app.use(helmet({
+  // "Continue with Google" opens Google's sign-in in a popup that has to report back to this page
+  crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
   contentSecurityPolicy: {
     directives: {
       ...helmet.contentSecurityPolicy.getDefaultDirectives(),
