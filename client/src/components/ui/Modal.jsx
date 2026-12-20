@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useBackLayer } from '../../lib/backLayers';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
@@ -9,6 +10,7 @@ import { cn } from '../../lib/utils';
  * On phones it slides up from the bottom like a sheet.
  */
 export default function Modal({ open, onClose, title, description, children, className, width = 'max-w-lg' }) {
+  useBackLayer(open, onClose); // phone back gesture / browser back closes it
   const panelRef = useRef(null);
 
   useEffect(() => {

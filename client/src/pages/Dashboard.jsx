@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { TAB_ROOT, filterFromLocation, pathForFilter } from '../lib/appRoutes';
+import { addBackLayer, rearmBack, takeOverBackEntry } from '../lib/backLayers';
 import { AnimatePresence } from 'motion/react';
 import { AlarmClock, Sparkles, Share2, Globe, Hash, Inbox, MoreHorizontal, Pencil, Plus, SearchX, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
@@ -102,8 +104,12 @@ export default function Dashboard() {
   const toast = useToast();
   const { confirm } = useDialog();
 
-  // filters
-  const [filter, setFilterState] = useState({ view: 'home', folderId: null, tag: null });
+  // which screen: read from the address (/app/profile, /app/folder/12…) so Back, Forward and refresh work
+  const location = useLocation();
+  const navigate = useNavigate();
+  const filter = useMemo(() => filterFromLocation(location.pathname, location.search), [location.pathname, location.search]);
+  const searchMode = !!filter.searchMode;
+  const depth = location.state?.d ?? 0; // how many app screens deep this history entry is
   const [searchInput, setSearchInput] = useState('');
   const search = useDebounce(searchInput.trim(), 250);
   const [sort, setSortState] = useState('');
@@ -134,7 +140,6 @@ export default function Dashboard() {
 
   // phone-only UI
   const isMobile = useIsMobile();
-  const [searchMode, setSearchMode] = useState(false);
   const [sheetLink, setSheetLink] = useState(null);
   const [sortOpen, setSortOpen] = useState(false);
   const [folderSheetOpen, setFolderSheetOpen] = useState(false);
@@ -147,22 +152,63 @@ export default function Dashboard() {
     if (action === 'add') setAddOpen(true);
     if (action === 'search') setPaletteOpen(true);
     const folderParam = Number(params.get('folder'));
-    if (folderParam) setFilterState({ view: 'folder', folderId: folderParam, tag: null });
+    if (folderParam) { navigate(`/app/folder/${folderParam}`, { replace: true, state: { d: depth } }); return; }
     setParams({}, { replace: true });
-  }, [params, setParams]);
+  }, [params, setParams]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // the Folders tab is phone-only; on a big screen show All links instead
   useEffect(() => {
-    if (!isMobile && filter.view === 'folders') setFilterState({ view: 'all', folderId: null, tag: null });
-  }, [isMobile, filter.view]);
+    if (!isMobile && filter.view === 'folders') navigate('/app/links', { replace: true, state: { d: depth } });
+  }, [isMobile, filter.view]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Remember the path of every history step inside the app, so tab taps can jump back instead of piling up
+  useEffect(() => {
+    let trail = [];
+    try { trail = JSON.parse(sessionStorage.getItem('lv_trail') || '[]'); } catch { /* start fresh */ }
+    trail[depth] = location.pathname;
+    trail.length = depth + 1;
+    sessionStorage.setItem('lv_trail', JSON.stringify(trail));
+  }, [location.pathname, depth]);
+
+  /** Go to an address: a new screen adds a history step; the same screen with other filters doesn't. */
+  const go = useCallback((path, { replace = false } = {}) => {
+    const overSheetEntry = takeOverBackEntry(); // reuse the extra entry a sheet / exit check was holding
+    navigate(path, { replace: replace || overSheetEntry, state: { d: replace ? depth : depth + 1 } });
+  }, [navigate, depth]);
+
+  /** The ← button: same as swiping back, or Home if this screen was opened directly. */
+  const goBack = useCallback(() => {
+    if (depth > 0) navigate(-1);
+    else go('/app', { replace: true });
+  }, [depth, navigate, go]);
 
   // Searching from Home switches to "All links" so results show up
   const view = filter.view === 'home' && search ? 'all' : filter.view;
 
   const setFilter = (next) => {
-    setFilterState(next);
+    const f = typeof next === 'function' ? next(filter) : next;
+    const path = pathForFilter({ ...f, searchMode: false });
+    const samePage = path.split('?')[0] === location.pathname;
+    go(path, { replace: samePage });
     setPage(1);
-    window.scrollTo({ top: 0 });
+    if (!samePage) window.scrollTo({ top: 0 });
   };
+
+  // phones: leaving the Search tab clears what was typed, so other lists aren't filtered by it
+  useEffect(() => {
+    if (isMobile && !searchMode) setSearchInput('');
+  }, [isMobile, searchMode]);
+
+  // phones: on Home, the first swipe back asks before leaving the app
+  useEffect(() => {
+    if (!isMobile || filter.view !== 'home' || searchMode) return undefined;
+    let timer;
+    const stop = addBackLayer(() => {
+      toast('Swipe back again to exit');
+      timer = setTimeout(rearmBack, 2000);
+    });
+    return () => { clearTimeout(timer); stop(); };
+  }, [isMobile, filter.view, searchMode]); // eslint-disable-line react-hooks/exhaustive-deps
   const setSort = (next) => { setSortState(next); setPage(1); };
   const onSearch = (value) => { setSearchInput(value); setPage(1); };
   const setLayout = (next) => { setLayoutState(next); localStorage.setItem('lv_layout', next); };
@@ -387,17 +433,25 @@ export default function Dashboard() {
   // ======================= PHONE LAYOUT =======================
   if (isMobile) {
     const tab = searchMode ? 'search' : ['home', 'progress', 'profile'].includes(view) ? 'home' : (view === 'folders' || view === 'folder') ? 'folders' : 'links';
+    /**
+     * Tab taps: if that tab is already further back in your trail, jump back to it (dropping what came after);
+     * otherwise add it. So Back retraces where you went, each tab appears once, and Home is always last.
+     */
     const goTab = (next) => {
-      setSearchMode(next === 'search');
-      if (next !== 'search') setSearchInput('');
-      if (next === 'home') setFilter({ view: 'home', folderId: null, tag: null });
-      if (next === 'links') setFilter({ view: 'all', folderId: null, tag: null });
-      if (next === 'search') setFilter({ view: 'all', folderId: null, tag: null });
-      if (next === 'folders') setFilter({ view: 'folders', folderId: null, tag: null });
+      const root = TAB_ROOT[next];
+      if (location.pathname === root && !location.search) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+      let trail = [];
+      try { trail = JSON.parse(sessionStorage.getItem('lv_trail') || '[]'); } catch { /* none */ }
+      for (let i = depth - 1; i >= 0; i--) {
+        if (trail[i] === root) { navigate(i - depth); return; }
+      }
+      go(root);
+      setPage(1);
+      window.scrollTo({ top: 0 });
     };
-    const openFolder = (id) => { setSearchMode(false); setFilter({ view: 'folder', folderId: id, tag: null }); };
-    const openTag = (tag) => { setSearchMode(false); setSearchInput(''); setFilter({ view: 'all', folderId: null, tag }); };
-    const goView = (v) => { setSearchMode(false); setSearchInput(''); setFilter({ view: v, folderId: null, tag: null }); };
+    const openFolder = (id) => { setFilter({ view: 'folder', folderId: id, tag: null }); };
+    const openTag = (tag) => { setSearchInput(''); setFilter({ view: 'all', folderId: null, tag }); };
+    const goView = (v) => { setFilter({ view: v, folderId: null, tag: null }); };
     const header = { user, onAccount: () => goView('profile') };
 
     const list = (
@@ -445,11 +499,11 @@ export default function Dashboard() {
     if (view === 'progress') {
       screen = (
         <>
-          <MobileHeader title="Your progress" onBack={() => goView('home')} {...header} />
+          <MobileHeader title="Your progress" onBack={goBack} {...header} />
           <div className="mt-2">
             <ProgressView
               data={progressData} isMobile onGoal={setGoal} onAction={handleAction}
-              onFilter={(f) => { setSearchMode(false); setFilter({ view: 'all', folderId: null, tag: null, ...f }); }}
+              onFilter={(f) => { setFilter({ view: 'all', folderId: null, tag: null, ...f }); }}
             />
           </div>
         </>
@@ -457,11 +511,11 @@ export default function Dashboard() {
     } else if (view === 'profile') {
       screen = (
         <>
-          <MobileHeader title="Profile" onBack={() => goView('home')} />
+          <MobileHeader title="Profile" onBack={goBack} />
           <div className="mt-2">
             <ProfileView
               folders={folders} stats={stats} isMobile onLogout={logout}
-              onOpenFolder={(id) => { setSearchMode(false); setFilter({ view: 'folder', folderId: id, tag: null }); }}
+              onOpenFolder={(id) => { setFilter({ view: 'folder', folderId: id, tag: null }); }}
               tools={{ stats, onView: goView, onImport: importBookmarks, onExport: exportLinks, onCheckLinks: checkLinks }}
             />
           </div>
@@ -476,7 +530,7 @@ export default function Dashboard() {
           alertDot={stats.broken > 0}
           onAction={handleAction} onRemind={setRemindLink} onMore={setSheetLink} onAdd={() => setAddOpen(true)}
           onProgress={() => goView('progress')} onAccount={() => goView('profile')}
-          onSeeAll={() => { setSearchMode(false); setFilter({ view: 'all', folderId: null, tag: null, progress: 'todo' }); }}
+          onSeeAll={() => { setFilter({ view: 'all', folderId: null, tag: null, progress: 'todo' }); }}
           onInbox={() => goView('inbox')}
         />
       );
@@ -526,7 +580,7 @@ export default function Dashboard() {
     } else if (tab === 'folders') {
       screen = (
         <>
-          <MobileHeader title={currentFolder?.name || 'Folder'} onBack={() => goTab('folders')} {...header}>
+          <MobileHeader title={currentFolder?.name || 'Folder'} onBack={goBack} {...header}>
             {currentFolder && <div className="flex items-center gap-2 pt-1">
               {currentFolder.emoji ? <span className="text-[18px] leading-none">{currentFolder.emoji}</span> : <span className="size-3 rounded-[4px]" style={{ background: folderColor(currentFolder.color) }} />}
               <button
@@ -547,7 +601,7 @@ export default function Dashboard() {
     } else if (view === 'inbox' || view === 'reminders') {
       screen = (
         <>
-          <MobileHeader title={view === 'inbox' ? 'Inbox' : 'Reminders'} onBack={() => goView('all')} {...header}>
+          <MobileHeader title={view === 'inbox' ? 'Inbox' : 'Reminders'} onBack={goBack} {...header}>
             <p className="pb-1 text-[14px] text-ink-soft">
               {view === 'inbox' ? 'Shared from other apps. Tap ⋮ to move each one into a folder.' : 'These come back to Home at the time you picked.'}
             </p>

@@ -159,7 +159,7 @@ export default function PublicCollection() {
                   Added <strong>{copied.folder.emoji} {copied.folder.name}</strong> to your vault with {plural(copied.added, 'link')}
                   {copied.skipped ? ` (${copied.skipped} you already had)` : ''}.
                 </p>
-                <Link to={`/app?folder=${copied.folder.id}`} className="btn btn-primary btn-sm">Open it</Link>
+                <Link to={`/app/folder/${copied.folder.id}`} className="btn btn-primary btn-sm">Open it</Link>
               </motion.div>
             )}
 

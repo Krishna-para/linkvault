@@ -40,7 +40,7 @@ export default function App() {
           <Route path="/login" element={<GuestOnly><AuthPage mode="login" /></GuestOnly>} />
           <Route path="/signup" element={<GuestOnly><AuthPage mode="signup" /></GuestOnly>} />
           <Route path="/forgot" element={<GuestOnly><AuthPage mode="forgot" /></GuestOnly>} />
-          <Route path="/app" element={<RequireAuth><Dashboard /></RequireAuth>} />
+          <Route path="/app/*" element={<RequireAuth><Dashboard /></RequireAuth>} />
           <Route path="/share" element={<RequireAuth><SharePage /></RequireAuth>} />
           <Route path="/c/:slug" element={<PublicCollection />} />
           <Route path="/explore" element={<Explore />} />

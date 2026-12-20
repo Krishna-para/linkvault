@@ -221,17 +221,20 @@ function CodeStep({ to, onSubmit, onResend, onBack, backLabel, shake, children }
 /* ---------- email: log in ---------- */
 function EmailLogin({ onNeedsVerify, shake }) {
   const { login } = useAuth();
+  const { search } = useLocation();
   const [form, setForm] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
+  const [wrong, setWrong] = useState(false);
   const [loading, setLoading] = useState(false);
   async function submit(e) {
     e.preventDefault();
     if (!/^\S+@\S+\.\S+$/.test(form.email) || !form.password) { setError('Enter your email and password.'); shake(); return; }
-    setLoading(true); setError('');
+    setLoading(true); setError(''); setWrong(false);
     try {
       await login(form.email.trim(), form.password);
     } catch (err) {
       if (err.data?.code === 'EMAIL_NOT_VERIFIED') { onNeedsVerify(form.email.trim().toLowerCase()); return; }
+      if (err.status === 401) { setWrong(true); shake(); return; }
       setError(err.message); shake();
     } finally { setLoading(false); }
   }
@@ -247,6 +250,30 @@ function EmailLogin({ onNeedsVerify, shake }) {
         <PasswordInput value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
       </Field>
       <ErrorBox error={error} />
+      <AnimatePresence>
+        {wrong && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}
+            className="overflow-hidden" role="alert"
+          >
+            <div className="rounded-2xl bg-danger/8 p-4 ring-1 ring-danger/20">
+              <p className="flex items-start gap-2 text-[14px] font-semibold text-danger">
+                <AlertCircle className="mt-0.5 size-4 shrink-0" /> That email and password don't match an account.
+              </p>
+              <p className="mt-1.5 pl-6 text-[13.5px] text-ink-soft">New here, or forgot your password?</p>
+              <div className="mt-3 flex flex-wrap gap-2 pl-6">
+                <Link
+                  to={`/signup?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(search)), email: form.email.trim() })}`}
+                  className="btn btn-primary btn-sm"
+                >
+                  Create an account
+                </Link>
+                <Link to={`/forgot?email=${encodeURIComponent(form.email.trim())}`} className="btn btn-quiet btn-sm">Reset password</Link>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <Submit loading={loading} loadingText="Logging in…">Log in</Submit>
     </form>
   );
@@ -255,7 +282,8 @@ function EmailLogin({ onNeedsVerify, shake }) {
 /* ---------- email: sign up ---------- */
 function EmailSignup({ onNeedsVerify, shake }) {
   const { register } = useAuth();
-  const [form, setForm] = useState({ name: '', email: '', password: '' });
+  const { search } = useLocation();
+  const [form, setForm] = useState(() => ({ name: '', email: new URLSearchParams(search).get('email') || '', password: '' }));
   const [fieldErrors, setFieldErrors] = useState({});
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -400,8 +428,9 @@ function PhoneFlow({ options, shake, isSignup }) {
 /* ---------- forgot password: email → code + new password ---------- */
 function ForgotFlow({ shake }) {
   const { saveSession } = useAuth();
+  const { search } = useLocation();
   const [step, setStep] = useState('email');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => new URLSearchParams(search).get('email') || '');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
