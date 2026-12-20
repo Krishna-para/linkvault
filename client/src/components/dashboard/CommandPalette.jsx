@@ -9,6 +9,7 @@ import useDebounce from '../../hooks/useDebounce';
 import { Favicon } from './LinkCard';
 import Highlight from '../ui/Highlight';
 import { VIEWS } from './Sidebar';
+import { useBackLayer } from '../../lib/backLayers';
 import { useTheme } from '../../context/ThemeContext';
 
 const group = 'px-2 pt-2 pb-1 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1.5 [&_[cmdk-group-heading]]:text-[12px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-ink-faint';
@@ -17,6 +18,7 @@ const item = 'flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 text
 /** Ctrl/Cmd+K: jump anywhere, run actions, and search every saved link. */
 export default function CommandPalette({ open, onClose, folders, tags, onSelectFilter, onAdd, onNewFolder, onOpenLink }) {
   const { toggle } = useTheme();
+  useBackLayer(open, onClose);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);

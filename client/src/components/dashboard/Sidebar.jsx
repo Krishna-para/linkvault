@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useBackLayer } from '../../lib/backLayers';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlarmClock, Archive, ArchiveX, Compass, Globe, Home, Inbox, Library, LogOut, Plus, Star, TriangleAlert, X,
@@ -265,6 +266,7 @@ function SidebarContent({ stats, folders, tags, filter, onSelect, onCreateFolder
 
 export default function Sidebar(props) {
   const { open, onClose } = props;
+  useBackLayer(open, onClose); // the slide-in menu on small screens closes on back
   return (
     <>
       {/* Desktop: a floating rounded panel with a soft glow at the top */}

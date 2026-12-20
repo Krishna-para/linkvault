@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { useBackLayer } from '../../lib/backLayers';
 import { AnimatePresence, motion } from 'motion/react';
 
 /**
@@ -7,6 +8,7 @@ import { AnimatePresence, motion } from 'motion/react';
  * pressing Back/Escape, or dragging it down.
  */
 export default function BottomSheet({ open, onClose, children, label }) {
+  useBackLayer(open, onClose); // phone back gesture / browser back closes it
   useEffect(() => {
     if (!open) return undefined;
     const esc = (e) => e.key === 'Escape' && onClose();
