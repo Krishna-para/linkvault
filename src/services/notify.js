@@ -18,8 +18,41 @@ function getTransporter() {
     port: config.smtp.port,
     secure: config.smtp.port === 465,
     auth: config.smtp.user ? { user: config.smtp.user, pass: config.smtp.pass } : undefined,
+    // give up quickly instead of making someone stare at a spinner for 2 minutes
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
   });
   return transporter;
+}
+
+/** "LinkVault <me@gmail.com>" → { name: 'LinkVault', email: 'me@gmail.com' } */
+function parseFrom(from) {
+  const m = String(from || '').match(/^\s*(.*?)\s*<([^>]+)>\s*$/);
+  return m ? { name: m[1] || config.appName, email: m[2] } : { name: config.appName, email: String(from).trim() };
+}
+
+/**
+ * Brevo's email API works over normal HTTPS, so it also works on hosts that block
+ * email ports (Render's free plan blocks 25, 465 and 587). Free: 300 emails a day.
+ */
+async function sendWithBrevo({ to, subject, text, html }) {
+  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: { 'api-key': config.email.brevoKey, 'Content-Type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({
+      sender: parseFrom(config.smtp.from),
+      to: [{ email: to }],
+      subject,
+      textContent: text,
+      htmlContent: html || undefined,
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(`Brevo ${res.status}: ${data.message || data.code || 'send failed'}`);
+  }
 }
 
 function printToConsole(kind, to, subject, text) {
@@ -32,9 +65,13 @@ async function sendEmail({ to, subject, text, html }) {
     outbox.push({ type: 'email', to, subject, text });
     return;
   }
+  if (config.email.brevoKey) {
+    await sendWithBrevo({ to, subject, text, html });
+    return;
+  }
   const t = getTransporter();
   if (!t) {
-    printToConsole('EMAIL (dev mode — set SMTP_HOST to send for real)', to, subject, text);
+    printToConsole('EMAIL (dev mode — set BREVO_API_KEY or SMTP_HOST to send for real)', to, subject, text);
     return;
   }
   await t.sendMail({ from: config.smtp.from, to, subject, text, html });
@@ -81,4 +118,4 @@ function otpEmail({ title, intro, code, footer }) {
   return { text, html };
 }
 
-module.exports = { sendEmail, sendSms, otpEmail, outbox };
+module.exports = { sendEmail, sendSms, otpEmail, outbox, sendWithBrevo, parseFrom };

@@ -34,7 +34,11 @@ module.exports = {
     resendCooldownSec: Number(process.env.OTP_RESEND_COOLDOWN_SEC || 60),
     maxPerHour: Number(process.env.OTP_MAX_PER_HOUR || 6),
   },
-  // Email: if SMTP_HOST is empty, emails are printed in the server console instead of sent.
+  // Email: Brevo's API if BREVO_API_KEY is set (works on Render's free plan), otherwise SMTP.
+  // With neither, emails are printed in the server console instead of sent.
+  email: {
+    brevoKey: process.env.BREVO_API_KEY || '',
+  },
   smtp: {
     host: process.env.SMTP_HOST || '',
     port: Number(process.env.SMTP_PORT || 587),

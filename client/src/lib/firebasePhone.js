@@ -34,9 +34,15 @@ export function firebaseMessage(err) {
     'auth/invalid-verification-code': "That code isn't right.",
     'auth/code-expired': 'This code has expired. Ask for a new one.',
     'auth/quota-exceeded': 'SMS limit reached for today. Try email instead.',
+    'auth/billing-not-enabled': 'Texting real numbers is not turned on for this app yet. Please sign up with email for now.',
+    'auth/invalid-app-credential': 'The security check failed for this website address. Reload the page and try again.',
+    'auth/missing-client-identifier': 'The security check could not start. Reload the page and try again.',
+    'auth/network-request-failed': 'No connection. Check your internet and try again.',
     'auth/operation-not-allowed': 'Phone sign-in is not turned on in Firebase (Authentication → Sign-in method).',
     'auth/captcha-check-failed': 'The security check failed. Reload the page and try again.',
     'auth/unauthorized-domain': 'This website address is not allowed in Firebase (Authentication → Settings → Authorized domains).',
   };
-  return map[err?.code] || err?.message || 'Something went wrong. Try again.';
+  if (map[err?.code]) return map[err.code];
+  console.warn('[firebase]', err?.code, err?.message); // visible in the browser console (F12) for debugging
+  return `Phone sign-in failed (${err?.code || 'unknown error'}). Try again, or use email.`;
 }

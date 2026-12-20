@@ -31,17 +31,11 @@ services:
         value: gemini-flash-latest
       - key: GEMINI_FALLBACK_MODEL
         value: gemini-flash-lite-latest
-      # Email codes (Gmail)
-      - key: SMTP_HOST
-        value: smtp.gmail.com
-      - key: SMTP_PORT
-        value: "465"
-      - key: SMTP_USER
-        sync: false
-      - key: SMTP_PASS
+      # Email codes: Render's free plan blocks email ports, so emails go through Brevo's web API
+      - key: BREVO_API_KEY
         sync: false
       - key: MAIL_FROM
-        sync: false
+        sync: false             # must be a sender you verified in Brevo, e.g. LinkVault <you@gmail.com>
       # Phone sign-in (Firebase)
       - key: PHONE_AUTH_PROVIDER
         value: firebase

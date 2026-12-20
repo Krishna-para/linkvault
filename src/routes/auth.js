@@ -82,7 +82,17 @@ async function sendEmailCode(to, purpose) {
     ? { subject: `${code} is your LinkVault code`, title: 'Confirm your email', intro: 'Enter this code in LinkVault to finish making your account.' }
     : { subject: `${code} is your LinkVault reset code`, title: 'Reset your password', intro: 'Enter this code in LinkVault to choose a new password.', footer: "If you didn't ask for this, you can ignore this email." };
   const { text, html } = otpEmail({ ...copy, code });
-  await sendEmail({ to, subject: copy.subject, text, html });
+  try {
+    await sendEmail({ to, subject: copy.subject, text, html });
+  } catch (err) {
+    console.error(`[email] could not send ${purpose} code:`, err.message);
+    // let them ask again straight away instead of waiting for the resend cooldown
+    await db.query(
+      "UPDATE otp_codes SET created_at = NOW() - INTERVAL '1 day', consumed_at = NOW() WHERE destination = $1 AND purpose = $2 AND consumed_at IS NULL",
+      [to, purpose],
+    );
+    throw Object.assign(new HttpError(503, "We couldn't send the email right now. Please try again in a minute."), { code: 'EMAIL_FAILED' });
+  }
 }
 
 const notVerified = (address) => Object.assign(

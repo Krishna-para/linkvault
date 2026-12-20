@@ -216,3 +216,27 @@ test('you can delete your own account with your password and the word DELETE', a
   expect((await db.query('SELECT COUNT(*)::int AS n FROM links')).rows[0].n).toBe(0);
   expect((await request(app).post('/api/auth/login').send({ email: 'asha@example.com', password: 'supersecret1' })).status).toBe(401);
 });
+
+describe('Brevo email API (works where email ports are blocked)', () => {
+  const { sendWithBrevo, parseFrom } = require('../src/services/notify');
+  const realFetch = global.fetch;
+  afterEach(() => { global.fetch = realFetch; config.email.brevoKey = ''; });
+
+  test('reads the sender name and address from MAIL_FROM', () => {
+    expect(parseFrom('LinkVault <me@gmail.com>')).toEqual({ name: 'LinkVault', email: 'me@gmail.com' });
+    expect(parseFrom('me@gmail.com').email).toBe('me@gmail.com');
+  });
+
+  test('sends over HTTPS with the API key, and reports Brevo errors', async () => {
+    config.email.brevoKey = 'test-key';
+    global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ messageId: 'x' }) }));
+    await sendWithBrevo({ to: 'a@x.com', subject: 'Hi', text: 'code 123456', html: '<b>123456</b>' });
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toBe('https://api.brevo.com/v3/smtp/email');
+    expect(opts.headers['api-key']).toBe('test-key');
+    expect(JSON.parse(opts.body)).toMatchObject({ to: [{ email: 'a@x.com' }], subject: 'Hi', textContent: 'code 123456' });
+
+    global.fetch = jest.fn(async () => ({ ok: false, status: 401, json: async () => ({ message: 'Key not found' }) }));
+    await expect(sendWithBrevo({ to: 'a@x.com', subject: 'Hi', text: 't' })).rejects.toThrow('Brevo 401: Key not found');
+  });
+});
