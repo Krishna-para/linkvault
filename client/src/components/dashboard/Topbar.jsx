@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  ArrowDownToLine, ArrowUpFromLine, ChevronDown, LayoutGrid, List, MoreHorizontal, Plus, Search, Stethoscope, X,
+  ArrowDownToLine, ArrowUpFromLine, ChevronDown, Crown, LayoutGrid, List, LogOut, MoreHorizontal, Plus, Search, Stethoscope, UserRound, X,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
@@ -75,8 +75,41 @@ function Menu({ trigger, children, align = 'right' }) {
 
 const menuItem = 'flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-raised';
 
+/** Your avatar at the top right: profile, admin panel and log out. */
+function AccountMenu({ user, onProfile, onLogout }) {
+  if (!user) return null;
+  return (
+    <Menu
+      trigger={({ toggle, open }) => (
+        <button
+          type="button" onClick={toggle} aria-expanded={open} aria-label="Your account"
+          className="grid size-10 shrink-0 place-items-center rounded-full p-[2px] transition-transform hover:scale-105"
+          style={{ background: 'var(--grad-brand)' }}
+        >
+          <span className="grid size-full place-items-center rounded-full bg-surface font-display text-[15px] font-bold text-cobalt">
+            {(user.name || '?').slice(0, 1).toUpperCase()}
+          </span>
+        </button>
+      )}
+    >
+      <div className="px-3 pt-2 pb-2.5">
+        <p className="truncate text-[14px] font-bold">{user.name}</p>
+        <p className="truncate text-[12.5px] text-ink-faint">{user.email || user.phone}</p>
+      </div>
+      <div className="my-1 border-t border-line" />
+      <button type="button" role="menuitem" className={menuItem} onClick={onProfile}><UserRound className="size-4 text-ink-faint" /> Your profile</button>
+      {user.role === 'admin' && (
+        <button type="button" role="menuitem" className={menuItem} onClick={() => { window.location.href = '/admin'; }}><Crown className="size-4 text-amber-500" /> Admin panel</button>
+      )}
+      <div className="my-1 border-t border-line" />
+      <button type="button" role="menuitem" className={menuItem.replace('text-ink ', 'text-danger ')} onClick={onLogout}><LogOut className="size-4" /> Log out</button>
+    </Menu>
+  );
+}
+
 export default function Topbar({
   search, onSearch, sort, onSort, layout, onLayout, onAdd, onOpenPalette, onImport, onExport, onCheckLinks, showListControls,
+  user, onProfile, onLogout,
 }) {
   const inputRef = useRef(null);
 
@@ -151,7 +184,7 @@ export default function Topbar({
       )}
 
       <ToolsMenu onImport={onImport} onExport={onExport} onCheckLinks={onCheckLinks} />
-
+      <AccountMenu user={user} onProfile={onProfile} onLogout={onLogout} />
     </div>
   );
 }
