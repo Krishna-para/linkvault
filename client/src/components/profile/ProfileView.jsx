@@ -143,7 +143,7 @@ export default function ProfileView({ folders, stats, isMobile, tools, onLogout,
           <div className="min-w-0 flex-1">
             <NameEditor user={user} />
             <div className="mt-2 flex flex-wrap gap-2 text-[13px]">
-              {user.email && (
+              {user.email && !user.isDemo && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 ring-1 ring-white/25">
                   <Mail className="size-3.5" /> {user.email}
                   {user.emailVerified && <BadgeCheck className="size-4 text-emerald-300" aria-label="Confirmed" />}
@@ -234,7 +234,9 @@ export default function ProfileView({ folders, stats, isMobile, tools, onLogout,
           </section>
 
           <Group title="Account">
-            <Row icon={KeyRound} color="#7c3aed" onClick={() => setPwOpen(true)}>{user.hasPassword ? 'Change password' : 'Set a password'}</Row>
+            {!user.isDemo && (
+              <Row icon={KeyRound} color="#7c3aed" onClick={() => setPwOpen(true)}>{user.hasPassword ? 'Change password' : 'Set a password'}</Row>
+            )}
             {user.role === 'admin' && (
               <Link to="/admin" className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left hover:bg-raised">
                 <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300"><Crown className="size-[18px]" /></span>

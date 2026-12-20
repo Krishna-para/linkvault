@@ -66,6 +66,9 @@ router.post('/', validate({ body: createSchema }), asyncHandler(async (req, res)
 
 // PATCH — rename, recolour, share publicly, list on Explore. Making a folder public generates a share slug.
 router.patch('/:id', validate({ params: idParam, body: updateSchema }), asyncHandler(async (req, res) => {
+  if (req.user.demo && (req.body.isPublic || req.body.isListed)) {
+    return res.status(403).json({ error: 'Public sharing is turned off in the demo. Make your own free account to share lists.', code: 'DEMO' });
+  }
   const { rows: found } = await db.query('SELECT * FROM folders WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id]);
   if (!found[0]) throw notFound('Folder not found');
 

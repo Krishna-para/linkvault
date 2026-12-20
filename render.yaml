@@ -37,6 +37,8 @@ services:
       - key: MAIL_FROM
         sync: false             # must be a sender you verified in Brevo, e.g. LinkVault <you@gmail.com>
       # "Continue with Google" (through Firebase). Phone sign-in is off: real SMS needs Firebase billing.
+      - key: DEMO_TEMPLATE_EMAIL   # optional: an account whose links the demo copies
+        sync: false
       - key: PHONE_AUTH_PROVIDER
         value: "off"
       - key: FIREBASE_API_KEY

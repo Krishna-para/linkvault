@@ -46,6 +46,13 @@ module.exports = {
     pass: process.env.SMTP_PASS || '',
     from: process.env.MAIL_FROM || 'LinkVault <no-reply@linkvault.local>',
   },
+  // "Try the demo": a temporary account per visitor, filled from DEMO_TEMPLATE_EMAIL's links (or a built-in set)
+  demo: {
+    enabled: process.env.DEMO_ENABLED !== 'false',
+    templateEmail: (process.env.DEMO_TEMPLATE_EMAIL || '').trim().toLowerCase(),
+    ttlHours: Number(process.env.DEMO_TTL_HOURS || 24),
+    aiPerHour: Number(process.env.DEMO_AI_PER_HOUR || 10),
+  },
   // "Continue with Google" (uses the Firebase settings below). Set GOOGLE_SIGN_IN=false to hide it.
   googleSignIn: process.env.GOOGLE_SIGN_IN !== 'false',
   // Phone OTP provider:

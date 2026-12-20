@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Compass, Copy, Eye, Globe, Link2, Share2, Download } from 'lucide-react';
 import Modal from '../ui/Modal';
+import { useAuth } from '../../context/AuthContext';
 import BottomSheet from '../mobile/BottomSheet';
 import { cn, plural } from '../../lib/utils';
 
@@ -32,6 +33,15 @@ function Option({ icon: Icon, title, text, on, onChange, disabled }) {
 
 /** Share a folder: public link, listing on Explore, and a short description people see. */
 function ShareBody({ folder, onUpdate, toast }) {
+  const { user } = useAuth();
+  if (user?.isDemo) {
+    return (
+      <p className="rounded-2xl bg-cobalt-soft px-4 py-3.5 text-[14px] text-ink">
+        Public links and Explore are turned off in the demo, so it can't be used to post spam.
+        Make your own free account to share lists with friends.
+      </p>
+    );
+  }
   const [description, setDescription] = useState(folder.description || '');
   const [copied, setCopied] = useState(false);
   useEffect(() => setDescription(folder.description || ''), [folder.id, folder.description]);

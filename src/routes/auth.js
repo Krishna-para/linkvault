@@ -7,11 +7,12 @@ const { z } = require('zod');
 const { parsePhoneNumberFromString } = require('libphonenumber-js');
 const db = require('../db');
 const config = require('../config');
-const { validate, requireAuth } = require('../middleware');
+const { validate, requireAuth, notInDemo } = require('../middleware');
 const { asyncHandler, unauthorized, conflict, badRequest, HttpError } = require('../utils/errors');
 const { createOtp, verifyOtp } = require('../services/otp');
 const { sendEmail, sendSms, otpEmail } = require('../services/notify');
 const { verifyFirebaseToken, verifyGoogleToken } = require('../services/firebase');
+const { createDemoUser } = require('../services/demo');
 
 const router = express.Router();
 
@@ -39,6 +40,7 @@ const publicUser = (u) => ({
   emailVerified: Boolean(u.email_verified_at),
   hasPassword: Boolean(u.password_hash),
   role: u.role || 'user',
+  isDemo: Boolean(u.is_demo),
   weeklyGoal: u.weekly_goal ?? 5,
   createdAt: u.created_at,
 });
@@ -51,7 +53,7 @@ function normalizePhone(raw) {
 
 /** Issue a short-lived JWT access token + a random refresh token (stored hashed). */
 async function issueTokens(user, client = db) {
-  const accessToken = jwt.sign({ sub: String(user.id), email: user.email }, config.jwt.accessSecret, {
+  const accessToken = jwt.sign({ sub: String(user.id), email: user.email, ...(user.is_demo && { demo: true }) }, config.jwt.accessSecret, {
     expiresIn: config.jwt.accessTtl,
   });
   const refreshToken = crypto.randomBytes(48).toString('hex');
@@ -188,7 +190,7 @@ router.post('/reset-password', authLimiter, validate({ body: z.object({ email, c
 }));
 
 // POST /api/auth/change-password { currentPassword?, newPassword } — signed in; current password needed if you have one
-router.post('/change-password', requireAuth, validate({
+router.post('/change-password', requireAuth, notInDemo('Changing the password'), validate({
   body: z.object({ currentPassword: z.string().max(128).optional(), newPassword: password }),
 }), asyncHandler(async (req, res) => {
   const { rows: [user] } = await db.query('SELECT * FROM users WHERE id = $1', [req.user.id]);
@@ -198,6 +200,23 @@ router.post('/change-password', requireAuth, validate({
   }
   await db.query('UPDATE users SET password_hash = $2 WHERE id = $1', [user.id, await bcrypt.hash(req.body.newPassword, 12)]);
   res.json({ ok: true });
+}));
+
+/* ---------------------------------------------------------------- Try the demo */
+
+const demoLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: config.isTest ? 1000 : 10, // per network address, so nobody can create thousands
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Too many demos from this network. Try again in an hour, or make a free account.' },
+});
+
+// POST /api/auth/demo — a fresh, private demo account full of sample links (deleted after 24 hours)
+router.post('/demo', demoLimiter, asyncHandler(async (req, res) => {
+  if (!config.demo.enabled) throw badRequest('The demo is turned off.');
+  const user = await createDemoUser();
+  res.status(201).json(await startSession(user));
 }));
 
 /* ---------------------------------------------------------------- email code (no password) */

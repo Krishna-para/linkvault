@@ -15,6 +15,16 @@ const router = express.Router();
 // GET /api/ai/status — lets the app hide AI buttons when no key is set
 router.get('/status', (req, res) => res.json({ enabled: ai.isEnabled() }));
 
+// Demo accounts share a small AI allowance per network address, so the free Gemini quota stays safe
+const demoAiLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: config.isTest ? 1000 : config.demo.aiPerHour,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'The demo has used its AI allowance for this hour. Make your own free account for more.' },
+});
+router.use((req, res, next) => (req.user.demo && req.path !== '/status' ? demoAiLimiter(req, res, next) : next()));
+
 // Everything below calls Gemini: keep each user inside a fair share of the free quota
 router.use(rateLimit({
   windowMs: 60 * 60 * 1000,

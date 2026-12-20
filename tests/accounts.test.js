@@ -314,3 +314,69 @@ test('Google sign-in popups are allowed to talk back to the page', async () => {
   const res = await request(app).get('/api/ping');
   expect(res.headers['cross-origin-opener-policy']).toBe('same-origin-allow-popups');
 });
+
+describe('Try the demo', () => {
+  const demoLogin = () => request(app).post('/api/auth/demo');
+
+  test('each visitor gets their own account full of sample links, with progress and a streak', async () => {
+    const a = await demoLogin();
+    const b = await demoLogin();
+    expect(a.status).toBe(201);
+    expect(a.body.user).toMatchObject({ isDemo: true, name: 'Demo Student' });
+    expect(a.body.user.id).not.toBe(b.body.user.id);
+
+    const { body: links } = await request(app).get('/api/links?limit=100').set(bearer(a.body));
+    expect(links.data.length).toBeGreaterThan(10);
+    expect(links.data.some((l) => l.kind === 'problem' && l.meta.difficulty)).toBe(true);
+    const { body: folders } = await request(app).get('/api/folders').set(bearer(a.body));
+    expect(folders.map((f) => f.emoji)).toContain('🧩');
+    const { body: progress } = await request(app).get('/api/links/progress?tz=UTC').set(bearer(a.body));
+    expect(progress.streak).toBeGreaterThan(1);
+    expect(progress.done).toBeGreaterThan(3);
+
+    // changes in one demo don't touch the other
+    await request(app).delete(`/api/links/${links.data[0].id}`).set(bearer(a.body));
+    const { body: other } = await request(app).get('/api/links?limit=100').set(bearer(b.body));
+    expect(other.data.length).toBe(links.data.length);
+  });
+
+  test('public sharing and password changes are locked; admin numbers leave demos out', async () => {
+    const d = await demoLogin();
+    const { body: folders } = await request(app).get('/api/folders').set(bearer(d.body));
+    const share = await request(app).patch(`/api/folders/${folders[0].id}`).set(bearer(d.body)).send({ isPublic: true });
+    expect(share.status).toBe(403);
+    expect(share.body.code).toBe('DEMO');
+    const rename = await request(app).patch(`/api/folders/${folders[0].id}`).set(bearer(d.body)).send({ name: 'Mine now' });
+    expect(rename.status).toBe(200);
+    expect((await request(app).post('/api/auth/change-password').set(bearer(d.body)).send({ newPassword: 'whatever123' })).status).toBe(403);
+
+    config.adminEmails = ['boss@x.com'];
+    const boss = await signUp(app, { email: 'boss@x.com', name: 'Boss' });
+    const stats = await request(app).get('/api/admin/stats').set(bearer(boss));
+    expect(stats.body.users.total).toBe(1);
+    expect(stats.body.demos.thisWeek).toBe(1);
+  });
+
+  test('the demo copies your template account when DEMO_TEMPLATE_EMAIL is set', async () => {
+    const t = await signUp(app, { email: 'template@x.com', name: 'Template' });
+    const { body: f } = await request(app).post('/api/folders').set(bearer(t)).send({ name: 'My best links', emoji: '⭐' });
+    await request(app).post('/api/links').set(bearer(t)).send({ url: 'https://example.com/a', folderId: f.id, tags: ['picked'], progress: 'done' });
+    config.demo.templateEmail = 'template@x.com';
+    try {
+      const d = await demoLogin();
+      const { body: folders } = await request(app).get('/api/folders').set(bearer(d.body));
+      expect(folders.map((x) => x.name)).toEqual(['My best links']);
+      const { body: links } = await request(app).get('/api/links').set(bearer(d.body));
+      expect(links.data[0]).toMatchObject({ tags: ['picked'], progress: 'done' });
+    } finally { config.demo.templateEmail = ''; }
+  });
+
+  test('demo accounts older than a day are deleted with everything in them', async () => {
+    const { removeOldDemoUsers } = require('../src/services/demo');
+    const d = await demoLogin();
+    expect(await removeOldDemoUsers()).toBe(0);
+    await db.query("UPDATE users SET created_at = NOW() - INTERVAL '25 hours' WHERE id = $1", [d.body.user.id]);
+    expect(await removeOldDemoUsers()).toBe(1);
+    expect((await db.query('SELECT COUNT(*)::int AS n FROM links WHERE user_id = $1', [d.body.user.id])).rows[0].n).toBe(0);
+  });
+});

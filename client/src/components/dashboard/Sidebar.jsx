@@ -252,7 +252,7 @@ function SidebarContent({ stats, folders, tags, filter, onSelect, onCreateFolder
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-bold">{user?.name}</span>
-              <span className="block truncate text-[12px] text-ink-faint">{filter.view === 'profile' ? 'Your profile' : user?.email || user?.phone}</span>
+              <span className="block truncate text-[12px] text-ink-faint">{filter.view === 'profile' ? 'Your profile' : user?.isDemo ? 'Demo account' : user?.email || user?.phone}</span>
             </span>
           </button>
           <button type="button" className="icon-btn size-8 hover:text-danger" onClick={onLogout} aria-label="Log out" title="Log out">

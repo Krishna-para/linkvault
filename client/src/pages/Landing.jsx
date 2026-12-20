@@ -5,6 +5,7 @@ import {
 import Logo from '../components/ui/Logo';
 import ThemeToggle from '../components/ui/ThemeToggle';
 import HeroDemo from '../components/landing/HeroDemo';
+import TryDemoButton from '../components/demo/TryDemoButton';
 import { useAuth } from '../context/AuthContext';
 import { folderColor } from '../lib/utils';
 
@@ -160,6 +161,7 @@ const FAQ = [
 ];
 
 export default function Landing() {
+  const { user } = useAuth();
   return (
     <div className="min-h-screen">
       <Nav />
@@ -177,9 +179,9 @@ export default function Landing() {
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link to="/signup" className="btn btn-primary px-6 py-3 text-[15px]">Create your vault</Link>
-              <a href="#how" className="btn btn-quiet px-6 py-3 text-[15px]">See how it works</a>
+              {!user && <TryDemoButton className="btn btn-quiet px-6 py-3 text-[15px]">Try the demo</TryDemoButton>}
             </div>
-            <p className="mt-5 text-sm text-ink-faint">Free and open source. Your links stay private.</p>
+            <p className="mt-5 text-sm text-ink-faint">Free and open source. The demo needs no sign-up.</p>
           </div>
           <HeroDemo />
         </section>
