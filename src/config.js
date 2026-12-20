@@ -46,6 +46,8 @@ module.exports = {
     pass: process.env.SMTP_PASS || '',
     from: process.env.MAIL_FROM || 'LinkVault <no-reply@linkvault.local>',
   },
+  // "Continue with Google" (uses the Firebase settings below). Set GOOGLE_SIGN_IN=false to hide it.
+  googleSignIn: process.env.GOOGLE_SIGN_IN !== 'false',
   // Phone OTP provider:
   //   console  → OTP is printed in the server console (development, no cost)
   //   twilio   → our server generates the OTP and Twilio sends the SMS

@@ -4,11 +4,11 @@ const config = require('../config');
 const { HttpError } = require('../utils/errors');
 
 /**
- * Six-digit one-time codes for: verify_email, reset_password, phone_login.
+ * Six-digit one-time codes for: verify_email, reset_password, email_login, phone_login.
  * Codes are stored as an HMAC (never in plain text), expire after OTP_TTL_MINUTES,
  * allow OTP_MAX_ATTEMPTS wrong tries, and can't be re-sent faster than the cooldown.
  */
-const PURPOSES = ['verify_email', 'reset_password', 'phone_login'];
+const PURPOSES = ['verify_email', 'reset_password', 'email_login', 'phone_login'];
 
 const hashCode = (destination, purpose, code) => crypto
   .createHmac('sha256', config.jwt.accessSecret)
